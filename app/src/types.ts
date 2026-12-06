@@ -265,6 +265,171 @@ export interface ServerView {
   warnings: string[];
 }
 
+// ---- property records (ticket #11) -----------------------------------------------------------
+
+/** The details of a property, as sent to the server. A detail left blank is `null`. */
+export interface PropertyBody {
+  address: string;
+  community: string;
+  postal_code: string | null;
+  pid: string | null;
+  bedrooms: number | null;
+  bathrooms: number | null;
+  floor_area_sqft: number | null;
+  year_built: number | null;
+  /** The lot's area as entered by hand. The lot is a different thing from the house. */
+  lot_size_sqft: number | null;
+  lot_frontage_ft: number | null;
+  lot_depth_ft: number | null;
+}
+
+export type NoteKind = "source_note" | "reference";
+
+export interface NoteBody {
+  kind: NoteKind;
+  /** The note, or for a reference the label that says what the link is. */
+  body: string;
+  url: string | null;
+  source_name: string | null;
+  observed_on: string | null;
+}
+
+export type ListingStatus = "active" | "pending" | "sold" | "expired" | "cancelled" | "withdrawn";
+
+/** What was seen on a listing on a day. */
+export interface ObservationBody {
+  observed_on: string;
+  status: ListingStatus | string;
+  asking_price: number | null;
+  source_name: string;
+  source_url: string | null;
+  note: string | null;
+}
+
+/** A listing is added with the first thing seen about it. */
+export interface NewListingBody {
+  listing_number: string | null;
+  observation: ObservationBody;
+}
+
+export interface NewPropertyBody extends PropertyBody {
+  notes: NoteBody[];
+  listings: NewListingBody[];
+}
+
+export interface Property extends PropertyBody {
+  id: number;
+  community_name: string;
+  /** `manual` (typed in the app) or `imported` (loaded from a saved file). */
+  collection_method: "manual" | "imported" | string;
+  created_at: string;
+  /** The self-selected profile, not a verified identity. Null when loaded from a file. */
+  created_by: string | null;
+  updated_at: string;
+  updated_by: string | null;
+  archived_at: string | null;
+  archived_by: string | null;
+}
+
+export interface PropertyNote {
+  id: number;
+  property_id: number;
+  kind: NoteKind | string;
+  body: string;
+  url: string | null;
+  source_name: string | null;
+  observed_on: string | null;
+  collection_method: string;
+  created_at: string;
+  created_by: string | null;
+}
+
+export interface PropertyChange {
+  id: number;
+  property_id: number;
+  at: string;
+  profile_id: string | null;
+  action: "created" | "edited" | "archived" | "restored" | string;
+  field: string;
+  field_label: string;
+  old_text: string | null;
+  new_text: string | null;
+  reason: string;
+}
+
+export interface Observation {
+  id: number;
+  listing_id: number;
+  observed_on: string;
+  status: ListingStatus | string;
+  status_label: string;
+  asking_price: number | null;
+  source_name: string;
+  source_url: string | null;
+  note: string | null;
+  collection_method: string;
+  created_at: string;
+  created_by: string | null;
+}
+
+export interface ListingMove {
+  id: number;
+  at: string;
+  profile_id: string | null;
+  from_property_id: number;
+  from_address: string;
+  to_property_id: number;
+  to_address: string;
+  reason: string;
+}
+
+/** A listing: an event that happens to a property, mapped to it. Not a detail of the property. */
+export interface Listing {
+  id: number;
+  property_id: number;
+  listing_number: string | null;
+  collection_method: string;
+  created_at: string;
+  created_by: string | null;
+  mapped_at: string;
+  mapped_by: string | null;
+  /** Newest first. */
+  observations: Observation[];
+  /** The newest observation: what the listing last looked like. */
+  current: Observation | null;
+  /** Newest first. */
+  moves: ListingMove[];
+}
+
+export interface CurrentListing {
+  listing_id: number;
+  listing_number: string | null;
+  status: ListingStatus | string;
+  status_label: string;
+  asking_price: number | null;
+  observed_on: string;
+  source_name: string;
+}
+
+export interface PropertyDetail {
+  property: Property;
+  notes: PropertyNote[];
+  changes: PropertyChange[];
+  /** The listings mapped to this property, the one seen most recently first. */
+  listings: Listing[];
+}
+
+/** A property in a list, with what its most recently seen listing last looked like. */
+export interface PropertySummary extends Property {
+  current_listing: CurrentListing | null;
+}
+
+export interface PropertyList {
+  properties: PropertySummary[];
+  communities: { id: string; name: string }[];
+  archived_count: number;
+}
+
 // ---- comparing sources (ticket #07) ----------------------------------------------------------
 
 export interface CompareScope {

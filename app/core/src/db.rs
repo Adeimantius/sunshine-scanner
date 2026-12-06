@@ -34,11 +34,13 @@ pub struct ScanRun {
 
 pub const MAX_PROFILE_NAME_CHARS: usize = 40;
 /// Schema steps in order. A database at version N has run the first N of these.
-const MIGRATIONS: [&str; 4] = [
+const MIGRATIONS: [&str; 6] = [
     include_str!("../migrations/001_initial.sql"),
     include_str!("../migrations/002_sources_and_observations.sql"),
     include_str!("../migrations/003_source_changes.sql"),
     include_str!("../migrations/004_metric_comparability.sql"),
+    include_str!("../migrations/005_properties.sql"),
+    include_str!("../migrations/006_listings.sql"),
 ];
 
 pub struct Db {
@@ -484,7 +486,7 @@ mod tests {
         let version: i32 = conn
             .query_row("PRAGMA user_version", [], |r| r.get(0))
             .unwrap();
-        assert_eq!(version, 4);
+        assert_eq!(version as usize, MIGRATIONS.len());
         let (class, basis, display): (String, String, bool) = conn
             .query_row(
                 "SELECT trust_class, trust_basis, allow_display FROM sources WHERE id = 'bc-ptt'",

@@ -1,7 +1,14 @@
 import type {
   Dashboard,
   DataStatus,
+  NewListingBody,
+  NewPropertyBody,
+  NoteBody,
+  ObservationBody,
   Profile,
+  PropertyBody,
+  PropertyDetail,
+  PropertyList,
   ScanRun,
   ServerSettings,
   ServerView,
@@ -100,6 +107,27 @@ export const api = {
       `/api/sources/${encodeURIComponent(id)}`,
       body,
     ),
+  /** Property records kept by hand. Archived ones are left out unless asked for. */
+  properties: (archived: boolean) =>
+    request<PropertyList>("GET", `/api/properties${archived ? "?archived=true" : ""}`),
+  property: (id: number) => request<PropertyDetail>("GET", `/api/properties/${id}`),
+  createProperty: (body: NewPropertyBody) => request<PropertyDetail>("POST", "/api/properties", body),
+  updateProperty: (id: number, body: PropertyBody) =>
+    request<PropertyDetail>("PUT", `/api/properties/${id}`, body),
+  archiveProperty: (id: number, reason: string) =>
+    request<PropertyDetail>("POST", `/api/properties/${id}/archive`, { reason }),
+  restoreProperty: (id: number) => request<PropertyDetail>("POST", `/api/properties/${id}/restore`, {}),
+  addPropertyNote: (id: number, note: NoteBody) =>
+    request<PropertyDetail>("POST", `/api/properties/${id}/notes`, note),
+  /** A listing is mapped to a property, with the first thing seen about it. */
+  addListing: (propertyId: number, body: NewListingBody) =>
+    request<PropertyDetail>("POST", `/api/properties/${propertyId}/listings`, body),
+  /** What was seen on a listing on a day. Returns the property the listing is mapped to. */
+  observeListing: (listingId: number, body: ObservationBody) =>
+    request<PropertyDetail>("POST", `/api/listings/${listingId}/observations`, body),
+  /** Corrects which property a listing belongs to. Returns the property it now belongs to. */
+  moveListing: (listingId: number, propertyId: number, reason: string) =>
+    request<PropertyDetail>("POST", `/api/listings/${listingId}/move`, { property_id: propertyId, reason }),
   server: () => request<ServerView>("GET", "/api/server"),
   saveServer: (settings: ServerSettings) => request<ServerView>("PUT", "/api/server", settings),
 };

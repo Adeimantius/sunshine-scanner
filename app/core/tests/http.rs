@@ -1077,3 +1077,505 @@ async fn the_data_view_carries_each_sources_history() {
     assert_eq!(history[0]["field_label"], "Display");
     assert_eq!(history[0]["reason"], "Terms.");
 }
+
+// ---- property records (ticket #11) -----------------------------------------------------------
+
+fn property_body() -> Value {
+    json!({
+        "address": "12 Test Road",
+        "community": "gibsons",
+        "postal_code": "v0n 1v5",
+        "pid": "008724806",
+        "bedrooms": 3,
+        "bathrooms": 2.5,
+        "lot_size_sqft": 43560,
+        "notes": [{
+            "kind": "source_note",
+            "body": "Typed from a page I saved.",
+            "source_name": "A listing page",
+            "observed_on": "2026-12-06",
+        }],
+    })
+}
+
+async fn add_property(r: &Router, profile: &str) -> Value {
+    let req = send(Method::POST, "/api/properties", property_body()).header("x-profile", profile);
+    let (status, _, body, _) = call(r, req).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    body
+}
+
+#[tokio::test]
+async fn property_writes_need_the_apps_own_origin_and_a_known_profile() {
+    let h = Harness::new();
+    let r = h.router(ListenerKind::Lan);
+    let body = property_body();
+
+    let forged = send(Method::POST, "/api/properties", body.clone())
+        .header("x-profile", "p1")
+        .header("origin", "http://evil.example");
+    assert_eq!(call(&r, forged).await.0, StatusCode::FORBIDDEN);
+
+    let anonymous = send(Method::POST, "/api/properties", body.clone());
+    let (status, _, resp, _) = call(&r, anonymous).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert_eq!(resp["error"], "Choose a profile first.");
+
+    let ghost = send(Method::POST, "/api/properties", body).header("x-profile", "ghost");
+    assert_eq!(call(&r, ghost).await.0, StatusCode::BAD_REQUEST);
+
+    let (_, _, list, _) = call(&r, get("/api/properties?archived=true")).await;
+    assert_eq!(list["properties"].as_array().unwrap().len(), 0);
+
+    // Every other write needs the same.
+    let id = add_property(&r, "p1").await["property"]["id"]
+        .as_i64()
+        .unwrap();
+    for (method, path, body) in [
+        (
+            Method::PUT,
+            format!("/api/properties/{id}"),
+            property_body(),
+        ),
+        (
+            Method::POST,
+            format!("/api/properties/{id}/archive"),
+            json!({}),
+        ),
+        (
+            Method::POST,
+            format!("/api/properties/{id}/restore"),
+            json!({}),
+        ),
+        (
+            Method::POST,
+            format!("/api/properties/{id}/notes"),
+            json!({ "kind": "source_note", "body": "x" }),
+        ),
+    ] {
+        let forged = send(method.clone(), &path, body.clone())
+            .header("x-profile", "p1")
+            .header("origin", "http://evil.example");
+        assert_eq!(call(&r, forged).await.0, StatusCode::FORBIDDEN, "{path}");
+        let anonymous = send(method, &path, body);
+        assert_eq!(
+            call(&r, anonymous).await.0,
+            StatusCode::BAD_REQUEST,
+            "{path}"
+        );
+    }
+}
+
+#[tokio::test]
+async fn a_property_goes_through_its_whole_life_from_any_device() {
+    let h = Harness::new();
+    // The second user's device is on the network, not the owner's computer.
+    let r = h.router(ListenerKind::Lan);
+
+    let made = add_property(&r, "p1").await;
+    let p = &made["property"];
+    let id = p["id"].as_i64().unwrap();
+    assert_eq!(p["address"], "12 Test Road");
+    assert_eq!(p["postal_code"], "V0N 1V5");
+    assert_eq!(p["pid"], "008-724-806");
+    assert_eq!(p["community_name"], "Gibsons, BC");
+    assert_eq!(p["collection_method"], "manual");
+    assert_eq!(p["created_by"], "p1");
+    assert_eq!(made["notes"][0]["created_by"], "p1");
+    assert_eq!(made["notes"][0]["collection_method"], "manual");
+
+    // Viewing needs no profile and no origin.
+    let (status, _, view, _) = call(&r, get(&format!("/api/properties/{id}"))).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(view["property"]["bathrooms"], 2.5);
+    let (_, _, list, _) = call(&r, get("/api/properties")).await;
+    assert_eq!(list["properties"].as_array().unwrap().len(), 1);
+    assert!(list["communities"].as_array().unwrap().len() >= 6);
+    assert_eq!(list["archived_count"], 0);
+
+    // The other profile edits it. Both are attributed.
+    let mut edit = property_body();
+    edit.as_object_mut().unwrap().remove("notes");
+    edit["bedrooms"] = json!(4);
+    edit["year_built"] = json!(1995);
+    let put =
+        send(Method::PUT, &format!("/api/properties/{id}"), edit.clone()).header("x-profile", "p2");
+    let (status, _, edited, _) = call(&r, put).await;
+    assert_eq!(status, StatusCode::OK, "{edited}");
+    assert_eq!(edited["property"]["bedrooms"], 4);
+    assert_eq!(edited["property"]["updated_by"], "p2");
+    assert_eq!(edited["property"]["created_by"], "p1");
+    let newest = &edited["changes"][0];
+    assert_eq!(
+        (newest["action"].as_str(), newest["profile_id"].as_str()),
+        (Some("edited"), Some("p2"))
+    );
+    assert_eq!(edited["changes"].as_array().unwrap().len(), 3);
+
+    // Saving it again unchanged is refused.
+    let again = send(Method::PUT, &format!("/api/properties/{id}"), edit).header("x-profile", "p2");
+    let (status, _, resp, _) = call(&r, again).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert!(resp["error"].as_str().unwrap().contains("Nothing changed"));
+
+    // A link is added later, under the profile that added it.
+    let note = send(
+        Method::POST,
+        &format!("/api/properties/{id}/notes"),
+        json!({ "kind": "reference", "body": "Listing page", "url": "https://example.com/listing" }),
+    )
+    .header("x-profile", "p2");
+    let (status, _, with_link, _) = call(&r, note).await;
+    assert_eq!(status, StatusCode::OK, "{with_link}");
+    assert_eq!(with_link["notes"][0]["kind"], "reference");
+    assert_eq!(with_link["notes"][0]["created_by"], "p2");
+
+    // Archive it: it leaves the list but nothing is lost.
+    let archive = send(
+        Method::POST,
+        &format!("/api/properties/{id}/archive"),
+        json!({ "reason": "Sold." }),
+    )
+    .header("x-profile", "p1");
+    let (status, _, archived, _) = call(&r, archive).await;
+    assert_eq!(status, StatusCode::OK, "{archived}");
+    assert_eq!(archived["property"]["archived_by"], "p1");
+    assert_eq!(archived["changes"][0]["reason"], "Sold.");
+    let (_, _, list, _) = call(&r, get("/api/properties")).await;
+    assert_eq!(list["properties"].as_array().unwrap().len(), 0);
+    assert_eq!(list["archived_count"], 1);
+    let (_, _, list, _) = call(&r, get("/api/properties?archived=true")).await;
+    assert_eq!(list["properties"].as_array().unwrap().len(), 1);
+
+    // While archived it cannot be changed.
+    let blocked = send(
+        Method::PUT,
+        &format!("/api/properties/{id}"),
+        property_body(),
+    )
+    .header("x-profile", "p1");
+    let (status, _, resp, _) = call(&r, blocked).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert!(resp["error"].as_str().unwrap().contains("Restore"));
+
+    let restore = send(
+        Method::POST,
+        &format!("/api/properties/{id}/restore"),
+        json!({}),
+    )
+    .header("x-profile", "p2");
+    let (status, _, restored, _) = call(&r, restore).await;
+    assert_eq!(status, StatusCode::OK, "{restored}");
+    assert!(restored["property"]["archived_at"].is_null());
+    let (_, _, list, _) = call(&r, get("/api/properties")).await;
+    assert_eq!(list["properties"].as_array().unwrap().len(), 1);
+
+    for (action, n) in [
+        ("property.create", 1),
+        ("property.edit", 1),
+        ("property.note", 1),
+        ("property.archive", 1),
+        ("property.restore", 1),
+    ] {
+        assert_eq!(h.state.db.audit_count(action).unwrap(), n, "{action}");
+    }
+}
+
+fn seen_body(day: &str, status: &str, price: Option<i64>) -> Value {
+    json!({
+        "listing_number": "r3164590",
+        "observation": {
+            "observed_on": day,
+            "status": status,
+            "asking_price": price,
+            "source_name": "Zealty",
+            "source_url": "https://www.zealty.ca/property/x",
+        },
+    })
+}
+
+#[tokio::test]
+async fn a_listing_is_mapped_to_a_property_seen_again_and_moved_if_it_was_mapped_wrongly() {
+    let h = Harness::new();
+    let r = h.router(ListenerKind::Lan);
+    let first = add_property(&r, "p1").await["property"]["id"]
+        .as_i64()
+        .unwrap();
+    let mut other = property_body();
+    other["address"] = json!("14 Other Road");
+    other["pid"] = json!("008-724-807");
+    let (status, _, made, _) = call(
+        &r,
+        send(Method::POST, "/api/properties", other).header("x-profile", "p1"),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{made}");
+    let second = made["property"]["id"].as_i64().unwrap();
+
+    // A listing is added to a property, and the property's physical details do not change.
+    let before = call(&r, get(&format!("/api/properties/{first}"))).await.2;
+    let add = send(
+        Method::POST,
+        &format!("/api/properties/{first}/listings"),
+        seen_body("2026-12-05", "active", Some(949_000)),
+    )
+    .header("x-profile", "p1");
+    let (status, _, added, _) = call(&r, add).await;
+    assert_eq!(status, StatusCode::OK, "{added}");
+    assert_eq!(added["property"], before["property"]);
+    let listing = &added["listings"][0];
+    assert_eq!(listing["property_id"], first);
+    assert_eq!(listing["listing_number"], "R3164590");
+    assert_eq!(listing["created_by"], "p1");
+    assert_eq!(listing["current"]["asking_price"], 949_000);
+    assert_eq!(listing["current"]["status_label"], "Active");
+    let lid = listing["id"].as_i64().unwrap();
+
+    // The list says what each property's listing last looked like.
+    let (_, _, list, _) = call(&r, get("/api/properties")).await;
+    let rows = list["properties"].as_array().unwrap();
+    let listed = rows.iter().find(|p| p["id"] == first).unwrap();
+    assert_eq!(listed["current_listing"]["status"], "active");
+    assert_eq!(listed["current_listing"]["observed_on"], "2026-12-05");
+    assert!(rows.iter().find(|p| p["id"] == second).unwrap()["current_listing"].is_null());
+
+    // The same listing number cannot be added again, on this property or another.
+    for to in [first, second] {
+        let again = send(
+            Method::POST,
+            &format!("/api/properties/{to}/listings"),
+            seen_body("2026-12-05", "active", None),
+        )
+        .header("x-profile", "p2");
+        let (status, _, resp, _) = call(&r, again).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
+        assert!(
+            resp["error"].as_str().unwrap().contains("already exists"),
+            "{resp}"
+        );
+    }
+
+    // Seen again later at a lower price: history grows, the current state follows.
+    let seen_again = send(
+        Method::POST,
+        &format!("/api/listings/{lid}/observations"),
+        json!({ "observed_on": "2026-12-06", "status": "active", "asking_price": 925_000, "source_name": "REW" }),
+    )
+    .header("x-profile", "p2");
+    let (status, _, again, _) = call(&r, seen_again).await;
+    assert_eq!(status, StatusCode::OK, "{again}");
+    assert_eq!(again["property"]["id"], first);
+    let l = &again["listings"][0];
+    assert_eq!(l["observations"].as_array().unwrap().len(), 2);
+    assert_eq!(l["current"]["asking_price"], 925_000);
+    assert_eq!(l["current"]["created_by"], "p2");
+
+    // It was mapped to the wrong house. Moving it keeps what was seen and records the move.
+    let mv = send(
+        Method::POST,
+        &format!("/api/listings/{lid}/move"),
+        json!({ "property_id": second, "reason": "Typed the wrong house." }),
+    )
+    .header("x-profile", "p2");
+    let (status, _, moved, _) = call(&r, mv).await;
+    assert_eq!(status, StatusCode::OK, "{moved}");
+    assert_eq!(moved["property"]["id"], second);
+    let l = &moved["listings"][0];
+    assert_eq!(l["observations"].as_array().unwrap().len(), 2);
+    assert_eq!(l["moves"][0]["from_address"], "12 Test Road");
+    assert_eq!(l["moves"][0]["to_address"], "14 Other Road");
+    assert_eq!(l["moves"][0]["profile_id"], "p2");
+    let (_, _, old, _) = call(&r, get(&format!("/api/properties/{first}"))).await;
+    assert_eq!(old["listings"].as_array().unwrap().len(), 0);
+
+    for (action, n) in [
+        ("listing.create", 1),
+        ("listing.observe", 1),
+        ("listing.move", 1),
+    ] {
+        assert_eq!(h.state.db.audit_count(action).unwrap(), n, "{action}");
+    }
+}
+
+#[tokio::test]
+async fn listing_writes_need_the_apps_own_origin_a_profile_and_sensible_input() {
+    let h = Harness::new();
+    let r = h.router(ListenerKind::Lan);
+    let pid = add_property(&r, "p1").await["property"]["id"]
+        .as_i64()
+        .unwrap();
+    let lid = {
+        let add = send(
+            Method::POST,
+            &format!("/api/properties/{pid}/listings"),
+            seen_body("2026-12-05", "active", None),
+        )
+        .header("x-profile", "p1");
+        call(&r, add).await.2["listings"][0]["id"].as_i64().unwrap()
+    };
+    let seen = json!({ "observed_on": "2026-12-05", "status": "sold", "source_name": "Zealty" });
+    for (path, body) in [
+        (
+            format!("/api/properties/{pid}/listings"),
+            seen_body("2026-12-05", "active", None),
+        ),
+        (format!("/api/listings/{lid}/observations"), seen.clone()),
+        (
+            format!("/api/listings/{lid}/move"),
+            json!({ "property_id": pid }),
+        ),
+    ] {
+        let forged = send(Method::POST, &path, body.clone())
+            .header("x-profile", "p1")
+            .header("origin", "http://evil.example");
+        assert_eq!(call(&r, forged).await.0, StatusCode::FORBIDDEN, "{path}");
+        let anonymous = send(Method::POST, &path, body);
+        assert_eq!(
+            call(&r, anonymous).await.0,
+            StatusCode::BAD_REQUEST,
+            "{path}"
+        );
+    }
+
+    let post =
+        |path: String, body: Value| send(Method::POST, &path, body).header("x-profile", "p1");
+    let observe = format!("/api/listings/{lid}/observations");
+    let error = |resp: &Value| resp["error"].as_str().unwrap().to_string();
+
+    let mut bad = seen.clone();
+    bad["status"] = json!("for sale");
+    let (status, _, resp, _) = call(&r, post(observe.clone(), bad)).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert!(error(&resp).contains("listed status"), "{resp}");
+
+    let mut bad = seen.clone();
+    bad["asking_price"] = json!("cheap");
+    let (status, _, resp, _) = call(&r, post(observe.clone(), bad)).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert!(error(&resp).contains("Check the numbers"), "{resp}");
+
+    let (status, _, resp, _) = call(&r, post(observe.clone(), json!({}))).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert!(error(&resp).contains("Enter the day"), "{resp}");
+
+    // A link must be a plain web address.
+    let mut bad = seen.clone();
+    bad["source_url"] = json!("javascript:alert(1)");
+    let (status, _, resp, _) = call(&r, post(observe, bad)).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert!(error(&resp).contains("http"), "{resp}");
+
+    // Unknown properties and listings are not found; a move needs a real target.
+    for (path, body) in [
+        (
+            "/api/properties/99/listings".to_string(),
+            seen_body("2026-12-05", "active", None),
+        ),
+        ("/api/listings/99/observations".to_string(), seen.clone()),
+        ("/api/listings/abc/observations".to_string(), seen.clone()),
+        (
+            "/api/listings/99/move".to_string(),
+            json!({ "property_id": pid }),
+        ),
+        (
+            format!("/api/listings/{lid}/move"),
+            json!({ "property_id": 99 }),
+        ),
+    ] {
+        let (status, _, resp, _) = call(&r, post(path.clone(), body)).await;
+        assert_eq!(status, StatusCode::NOT_FOUND, "{path}: {resp}");
+    }
+    let (status, _, resp, _) = call(
+        &r,
+        post(
+            format!("/api/listings/{lid}/move"),
+            json!({ "property_id": pid }),
+        ),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert!(error(&resp).contains("already belongs"), "{resp}");
+}
+
+#[tokio::test]
+async fn property_mistakes_get_readable_answers() {
+    let h = Harness::new();
+    let r = h.router(ListenerKind::Lan);
+    let post = |body: Value| send(Method::POST, "/api/properties", body).header("x-profile", "p1");
+    let error = |resp: &Value| resp["error"].as_str().unwrap().to_string();
+
+    let (status, _, resp, _) = call(&r, post(json!({ "community": "gibsons" }))).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert!(error(&resp).contains("Enter the address"), "{resp}");
+
+    let (status, _, resp, _) = call(
+        &r,
+        post(json!({ "address": "1 A St", "community": "area-a" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert!(error(&resp).contains("listed community"), "{resp}");
+
+    let (status, _, resp, _) = call(
+        &r,
+        post(json!({ "address": "1 A St", "community": "gibsons", "bedrooms": "three" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert!(error(&resp).contains("Check the numbers"), "{resp}");
+
+    let (status, _, resp, _) = call(
+        &r,
+        post(json!({ "address": "1 A St", "community": "gibsons", "pid": "123" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert!(error(&resp).contains("nine digits"), "{resp}");
+
+    // A link that is not a plain web address is refused, so it can never become a clickable link.
+    add_property(&r, "p1").await;
+    for bad in [
+        "javascript:alert(1)",
+        "https://zealty.ca@evil.example/",
+        "file:///C:/x",
+    ] {
+        let note = send(
+            Method::POST,
+            "/api/properties/1/notes",
+            json!({ "kind": "reference", "body": "Link", "url": bad }),
+        )
+        .header("x-profile", "p1");
+        let (status, _, resp, _) = call(&r, note).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{bad}");
+        assert!(error(&resp).contains("http"), "{resp}");
+    }
+
+    // The same property twice is refused and points at the existing record.
+    let (status, _, resp, _) = call(&r, post(property_body())).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert!(error(&resp).contains("record 1"), "{resp}");
+
+    // Unknown records are not found, and a bad number is not a crash.
+    for path in [
+        "/api/properties/99",
+        "/api/properties/abc",
+        "/api/properties/0",
+        "/api/properties/-1",
+    ] {
+        let (status, _, resp, _) = call(&r, get(path)).await;
+        assert_eq!(status, StatusCode::NOT_FOUND, "{path}");
+        assert!(error(&resp).contains("no property record"), "{path}");
+    }
+    let put = send(Method::PUT, "/api/properties/99", property_body()).header("x-profile", "p1");
+    assert_eq!(call(&r, put).await.0, StatusCode::NOT_FOUND);
+
+    // Records cannot be deleted through the API.
+    let delete = send(Method::DELETE, "/api/properties/1", json!({}));
+    let status = call(&r, delete).await.0;
+    assert!(
+        status == StatusCode::NOT_FOUND || status == StatusCode::METHOD_NOT_ALLOWED,
+        "{status}"
+    );
+    let (_, _, list, _) = call(&r, get("/api/properties")).await;
+    assert_eq!(list["properties"].as_array().unwrap().len(), 1);
+}

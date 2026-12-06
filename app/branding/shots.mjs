@@ -86,12 +86,20 @@ async function main() {
   await cdp.send("Network.enable");
 
   const sizes = { wide: [1200, 820], narrow: [390, 844] };
-  const pages = [
+  const everyPage = [
     ["picker", "/", null],
     ["market", "/", "p1"],
     ["data", "/data", "p1"],
     ["settings", "/settings", "p1"],
+    ["property-new", "/properties/new", "p1"],
+    ["property", "/properties/1", "p1"],
+    ["property-edit", "/properties/1/edit", "p1"],
   ];
+  // SHOTS_PAGES=property takes only the market page and the property pages (needs a record 1).
+  const pages =
+    process.env.SHOTS_PAGES === "property"
+      ? everyPage.filter(([name]) => name === "market" || name.startsWith("property"))
+      : everyPage;
 
   for (const [name, path, profile] of pages) {
     for (const [label, [width, height]] of Object.entries(sizes)) {

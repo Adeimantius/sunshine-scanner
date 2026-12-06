@@ -1,8 +1,9 @@
 import { useState } from "preact/hooks";
 import { ApiError, api } from "../api";
-import { Async, Message, PageHead } from "../components";
+import { AppLink, Async, Message, PageHead } from "../components";
 import { formatBytes, formatVancouver, freshnessStyle, runStatusLabel, triggerLabel, yesNo } from "../format";
 import { useLoad, usePageTitle } from "../hooks";
+import { NEW_PROPERTY_PATH } from "../router";
 import type { DataStatus, ImportRecord, Profile, ScanRun, SourceStatus } from "../types";
 import { SourceHistory } from "./SourcesSection";
 
@@ -33,7 +34,7 @@ function RunDetails({ run }: { run: ScanRun }) {
   );
 }
 
-export function DataPage({ profiles }: { profiles: Profile[] }) {
+export function DataPage({ profiles, navigate }: { profiles: Profile[]; navigate: (to: string) => void }) {
   usePageTitle("Data");
   const { result, reload } = useLoad<DataStatus>(api.data);
 
@@ -47,6 +48,15 @@ export function DataPage({ profiles }: { profiles: Profile[] }) {
         {(data) => (
           <>
             <CheckNow onDone={reload} />
+
+            <section class="section" aria-labelledby="manual-heading">
+              <h2 id="manual-heading">Manual entry</h2>
+              <div class="actions">
+                <AppLink to={NEW_PROPERTY_PATH} navigate={navigate} class="button">
+                  Add property
+                </AppLink>
+              </div>
+            </section>
 
             <section class="section" aria-labelledby="schedule-heading">
               <h2 id="schedule-heading">Weekly scan</h2>

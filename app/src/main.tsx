@@ -7,6 +7,7 @@ import "./market.css";
 import "./sources.css";
 import "./compare.css";
 import "./trend.css";
+import "./properties.css";
 import { App } from "./App";
 import { applyTheme, storedTheme } from "./theme";
 

@@ -1,0 +1,387 @@
+/* Property records (ticket #11): the tracked list, the add and edit form, and a record's page. */
+
+/* `.main a` colours links, which would otherwise win over the button's own text colour. */
+.main a.button,
+.main a.button:hover {
+  color: var(--fog);
+  text-decoration: none;
+}
+
+/* ---- the tracked list ----------------------------------------------------------------------- */
+
+.property-list {
+  max-width: 48rem;
+  margin: 0 0 1rem;
+  padding: 0;
+  list-style: none;
+  border-top: 1px solid var(--rule);
+}
+
+.property-list > li {
+  display: grid;
+  gap: 0.15rem;
+  padding: 0.9rem 0;
+  border-bottom: 1px solid var(--rule);
+}
+
+.property-list p {
+  margin: 0;
+}
+
+.property-list .name {
+  font-size: 1.0625rem;
+  font-weight: 700;
+}
+
+.property-list .meta {
+  color: var(--ink-soft);
+  font-size: 0.9375rem;
+}
+
+.inline-choice {
+  align-items: center;
+}
+
+/* ---- the form -------------------------------------------------------------------------------- */
+
+.property-form {
+  max-width: 44rem;
+}
+
+.field select,
+.field input[type="date"] {
+  width: 100%;
+  min-height: 2.75rem;
+  padding: 0.5rem 0.7rem;
+  border: 2px solid var(--basalt);
+  background: var(--white);
+  color: var(--basalt);
+  font: inherit;
+  border-radius: 0;
+}
+
+.field select[aria-invalid="true"],
+.field input[type="date"][aria-invalid="true"] {
+  border-color: var(--problem);
+  background: var(--problem-bg);
+}
+
+
+.field-row {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(9.5rem, 1fr));
+  gap: 1.25rem;
+  align-items: start;
+}
+
+.lot-input {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 12rem);
+  gap: 0.75rem;
+}
+
+.lot-input input[type="text"] {
+  width: 100%;
+  min-height: 2.75rem;
+  padding: 0.5rem 0.7rem;
+  border: 2px solid var(--basalt);
+  background: var(--white);
+  color: var(--basalt);
+  font: inherit;
+  border-radius: 0;
+}
+
+.lot-input input[aria-invalid="true"] {
+  border-color: var(--problem);
+  background: var(--problem-bg);
+}
+
+.lot-input select {
+  min-height: 2.75rem;
+  padding: 0.5rem 0.7rem;
+  border: 2px solid var(--basalt);
+  background: var(--white);
+  color: var(--basalt);
+  font: inherit;
+  border-radius: 0;
+}
+
+/* A titled part of a form: where it is, the lot, the house, where it came from, the listing. */
+.form-group {
+  display: grid;
+  gap: 1.25rem;
+  padding-top: 1rem;
+  border-top: 4px solid var(--basalt);
+}
+
+.form-group h2 {
+  font-size: 1.125rem;
+  font-weight: 700;
+  line-height: 1.3;
+}
+
+.form-group .hint {
+  max-width: 62ch;
+  margin: 0;
+  color: var(--ink-soft);
+}
+
+/* ---- a record's page ------------------------------------------------------------------------- */
+
+
+.property-notes {
+  display: grid;
+  gap: 1.1rem;
+  max-width: 62ch;
+  margin: 0 0 1.25rem;
+  padding: 0;
+  list-style: none;
+}
+
+.property-notes > li {
+  padding-left: 1rem;
+  border-left: 4px solid var(--rule);
+}
+
+.property-notes p {
+  margin: 0;
+}
+
+.property-notes .note-kind {
+  color: var(--ink-soft);
+  font-size: 0.875rem;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+}
+
+.property-notes .note-text {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.property-notes .note-address,
+.property-notes .note-meta {
+  color: var(--ink-soft);
+  font-size: 0.9375rem;
+  overflow-wrap: anywhere;
+}
+
+.add-note > summary,
+.archive-form + summary {
+  cursor: pointer;
+}
+
+.add-note .form,
+.archive-form {
+  margin-top: 1rem;
+}
+
+details > summary {
+  cursor: pointer;
+  font-weight: 700;
+}
+
+.archive-form {
+  display: grid;
+  gap: 1rem;
+  max-width: 36rem;
+}
+
+/* ---- the property's parts and its listings --------------------------------------------------- */
+
+.subhead {
+  margin: 1.5rem 0 0.5rem;
+  font-size: 1.0625rem;
+  font-weight: 700;
+}
+
+
+.listings {
+  display: grid;
+  gap: 1.75rem;
+  max-width: 48rem;
+  margin: 0 0 1.25rem;
+  padding: 0;
+  list-style: none;
+}
+
+.listing {
+  display: grid;
+  gap: 0.35rem;
+  padding: 1rem 0 0;
+  border-top: 4px solid var(--basalt);
+}
+
+.listing p,
+.listing ol,
+.listing ul {
+  margin: 0;
+}
+
+.listing h3 {
+  font-size: 1.125rem;
+  font-weight: 700;
+}
+
+.listing h4 {
+  margin-top: 0.75rem;
+  font-size: 1rem;
+  font-weight: 700;
+}
+
+.listing-now {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 1.25rem;
+  font-size: 1.125rem;
+}
+
+.listing .note-meta,
+.listing .note-address {
+  color: var(--ink-soft);
+  font-size: 0.9375rem;
+  overflow-wrap: anywhere;
+}
+
+.observations {
+  display: grid;
+  gap: 0.8rem;
+  padding: 0;
+  list-style: none;
+  border-left: 2px solid var(--rule);
+}
+
+.observations li {
+  padding-left: 1rem;
+}
+
+.observations .what {
+  font-weight: 700;
+}
+
+.observations .who {
+  color: var(--ink-soft);
+  font-size: 0.9375rem;
+}
+
+.moves {
+  padding-left: 1.1rem;
+  list-style: disc;
+}
+
+.listing-actions {
+  display: grid;
+  gap: 0.6rem;
+  margin-top: 0.75rem;
+}
+
+.add-listing {
+  max-width: 48rem;
+}
+
+/* ---- icons, numbers, status ------------------------------------------------------------------ */
+
+.icon {
+  flex: none;
+  vertical-align: -0.2em;
+}
+
+/* An icon and a value, with the one-word label read aloud. */
+.stat {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  white-space: nowrap;
+}
+
+.stat .icon {
+  color: var(--ink-soft);
+}
+
+.main a.stat {
+  text-decoration: none;
+  font-weight: 700;
+}
+
+.stats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.2rem 1.1rem;
+}
+
+.property-list .name,
+.listing h3 {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.25rem 0.75rem;
+}
+
+/*
+ * A listing's status. The word is always shown. The colour says the kind (active green, pending
+ * blue, sold solid), and the three that ended without a sale are muted with a dashed edge, so
+ * the kinds differ by shape as well as by colour.
+ */
+.pill {
+  display: inline-block;
+  padding: 0.05rem 0.55rem;
+  border: 2px solid currentColor;
+  font-family: var(--font-ui);
+  font-size: 0.875rem;
+  font-weight: 700;
+  line-height: 1.4;
+}
+
+.pill-active {
+  color: var(--kelp);
+}
+
+.pill-pending {
+  color: var(--water);
+}
+
+.pill-sold {
+  border-color: var(--basalt);
+  background: var(--basalt);
+  color: var(--fog);
+}
+
+.pill-expired,
+.pill-cancelled,
+.pill-withdrawn {
+  border-style: dashed;
+  color: var(--ink-soft);
+}
+
+/* A flag beside a number that does not add up (the lot's sides against its area). */
+.flag {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  margin-left: 1rem;
+  color: var(--problem);
+  font-weight: 700;
+}
+
+/* A price drop is good news to a buyer (green, down arrow) and a rise is not (red, up arrow). */
+.tone-down {
+  color: var(--kelp);
+}
+
+.tone-up {
+  color: var(--problem);
+}
+
+.observations .what .icon {
+  margin-right: 0.35rem;
+}
+
+.byline,
+.none {
+  color: var(--ink-soft);
+}
+
+.none {
+  margin: 0 0 0.5rem;
+}

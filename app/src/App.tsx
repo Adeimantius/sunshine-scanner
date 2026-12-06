@@ -3,11 +3,12 @@ import { ApiError, api, setActiveProfile } from "./api";
 import { Async, Message, PageHead, ProfilePicker, Shell } from "./components";
 import { useLoad } from "./hooks";
 import { forgetProfile, rememberProfile, rememberedProfile } from "./profile";
-import { isPlainClick, routeFor, useLocationPath } from "./router";
+import { isPlainClick, propertyRouteFor, routeFor, useLocationPath } from "./router";
 import { applyTheme, parseTheme } from "./theme";
 import type { Profile, Session } from "./types";
 import { DataPage } from "./pages/DataPage";
 import { MarketPage } from "./pages/MarketPage";
+import { PropertyPage } from "./pages/PropertyPages";
 import { SettingsPage } from "./pages/SettingsPage";
 
 export function App() {
@@ -70,15 +71,17 @@ function Signed({ session }: { session: Session }) {
   }
 
   const route = routeFor(path);
+  const propertyRoute = propertyRouteFor(path);
 
   return (
     <Shell profile={profile} path={path} navigate={navigate} onSwitchProfile={() => setSwitching(true)}>
       {route?.path === "/" ? <MarketPage key={profile.id} profile={profile} navigate={navigate} /> : null}
-      {route?.path === "/data" ? <DataPage profiles={profiles} /> : null}
+      {route?.path === "/data" ? <DataPage profiles={profiles} navigate={navigate} /> : null}
+      {propertyRoute ? <PropertyPage route={propertyRoute} profiles={profiles} navigate={navigate} /> : null}
       {route?.path === "/settings" ? (
         <SettingsPage profile={profile} profiles={profiles} isLocal={session.is_local} onProfilesChanged={setProfiles} />
       ) : null}
-      {route === null ? <NotFound navigate={navigate} /> : null}
+      {route === null && propertyRoute === null ? <NotFound navigate={navigate} /> : null}
     </Shell>
   );
 }

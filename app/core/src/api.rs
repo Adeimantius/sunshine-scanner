@@ -9,11 +9,14 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post, put};
 use axum::{Extension, Json, Router};
 use serde::Deserialize;
+use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
 
 use crate::error::Error;
 use crate::guard;
+use crate::listings::{self, NewListing, ObservationInput};
 use crate::market;
+use crate::properties::{self, CollectionMethod, NewProperty, NoteInput, PropertyInput};
 use crate::scheduler;
 use crate::settings::{self, ServerSettingsInput};
 use crate::sources;
@@ -72,6 +75,20 @@ pub fn router(state: Arc<AppState>, listener: Listener) -> Router {
         .route("/api/sync", post(sync_now))
         .route("/api/sources", get(list_sources))
         .route("/api/sources/{id}", put(update_source))
+        .route(
+            "/api/properties",
+            get(list_properties).post(create_property),
+        )
+        .route(
+            "/api/properties/{id}",
+            get(get_property).put(update_property),
+        )
+        .route("/api/properties/{id}/archive", post(archive_property))
+        .route("/api/properties/{id}/restore", post(restore_property))
+        .route("/api/properties/{id}/notes", post(add_property_note))
+        .route("/api/properties/{id}/listings", post(add_listing))
+        .route("/api/listings/{id}/observations", post(add_observation))
+        .route("/api/listings/{id}/move", post(move_listing))
         .route(
             "/api/{*rest}",
             get(api_not_found)
@@ -353,6 +370,206 @@ async fn update_source(
     Ok(Json(
         json!({ "source": source, "recorded": recorded, "changes": history }),
     ))
+}
+
+// ---- property records (ticket #11) ------------------------------------------------------------
+//
+// Either profile may add and change property records, from any device on the network, because
+// the household shares them. Every write needs a selected profile, so it is attributed, and the
+// usual `Origin` check applies. Nothing can be deleted: a record is archived.
+
+fn require_profile(state: &AppState, headers: &HeaderMap) -> Result<String, ApiError> {
+    selected_profile(state, headers)?.ok_or_else(|| Error::ProfileRequired.into())
+}
+
+/// Reads a request body ourselves, so a wrong type gives a readable message instead of a
+/// framework error page.
+fn from_body<T: DeserializeOwned>(body: Value) -> Result<T, ApiError> {
+    serde_json::from_value(body)
+        .map_err(|_| Error::validation("Check the numbers and try again.").into())
+}
+
+fn property_id(raw: &str) -> Result<i64, ApiError> {
+    raw.parse::<i64>().ok().filter(|id| *id > 0).ok_or_else(|| {
+        Error::NotFound("There is no property record with that number.".into()).into()
+    })
+}
+
+#[derive(Deserialize)]
+struct PropertyListQuery {
+    archived: Option<bool>,
+}
+
+async fn list_properties(
+    State(state): State<Arc<AppState>>,
+    Query(q): Query<PropertyListQuery>,
+) -> ApiResult {
+    let communities: Vec<Value> = market::COMMUNITIES
+        .iter()
+        .map(|c| json!({ "id": c.id, "name": c.name }))
+        .collect();
+    // Each property carries what its most recently seen listing last looked like, if it has one.
+    let mut current = listings::current_by_property(&state.db)?;
+    let properties: Vec<Value> = properties::list(&state.db, q.archived.unwrap_or(false))?
+        .into_iter()
+        .map(|p| {
+            let listing = current.remove(&p.id);
+            let mut v = json!(p);
+            v["current_listing"] = json!(listing);
+            v
+        })
+        .collect();
+    Ok(Json(json!({
+        "properties": properties,
+        "communities": communities,
+        "archived_count": properties::archived_count(&state.db)?,
+    })))
+}
+
+async fn get_property(State(state): State<Arc<AppState>>, Path(id): Path<String>) -> ApiResult {
+    Ok(Json(json!(properties::detail(
+        &state.db,
+        property_id(&id)?
+    )?)))
+}
+
+async fn create_property(
+    State(state): State<Arc<AppState>>,
+    headers: HeaderMap,
+    Json(body): Json<Value>,
+) -> ApiResult {
+    let actor = require_profile(&state, &headers)?;
+    let new: NewProperty = from_body(body)?;
+    let made = properties::create(&state.db, &new, Some(&actor), CollectionMethod::Manual)?;
+    Ok(Json(json!(made)))
+}
+
+async fn update_property(
+    State(state): State<Arc<AppState>>,
+    Path(id): Path<String>,
+    headers: HeaderMap,
+    Json(body): Json<Value>,
+) -> ApiResult {
+    let actor = require_profile(&state, &headers)?;
+    let input: PropertyInput = from_body(body)?;
+    let edited = properties::update(&state.db, property_id(&id)?, &input, Some(&actor))?;
+    Ok(Json(json!(edited)))
+}
+
+#[derive(Deserialize, Default)]
+struct ReasonBody {
+    #[serde(default)]
+    reason: String,
+}
+
+async fn archive_property(
+    State(state): State<Arc<AppState>>,
+    Path(id): Path<String>,
+    headers: HeaderMap,
+    Json(body): Json<Value>,
+) -> ApiResult {
+    let actor = require_profile(&state, &headers)?;
+    let body: ReasonBody = from_body(body)?;
+    let archived = properties::archive(&state.db, property_id(&id)?, Some(&actor), &body.reason)?;
+    Ok(Json(json!(archived)))
+}
+
+async fn restore_property(
+    State(state): State<Arc<AppState>>,
+    Path(id): Path<String>,
+    headers: HeaderMap,
+) -> ApiResult {
+    let actor = require_profile(&state, &headers)?;
+    let restored = properties::restore(&state.db, property_id(&id)?, Some(&actor))?;
+    Ok(Json(json!(restored)))
+}
+
+async fn add_property_note(
+    State(state): State<Arc<AppState>>,
+    Path(id): Path<String>,
+    headers: HeaderMap,
+    Json(body): Json<Value>,
+) -> ApiResult {
+    let actor = require_profile(&state, &headers)?;
+    let note: NoteInput = from_body(body)?;
+    let updated = properties::add_note(
+        &state.db,
+        property_id(&id)?,
+        &note,
+        Some(&actor),
+        CollectionMethod::Manual,
+    )?;
+    Ok(Json(json!(updated)))
+}
+
+async fn add_listing(
+    State(state): State<Arc<AppState>>,
+    Path(id): Path<String>,
+    headers: HeaderMap,
+    Json(body): Json<Value>,
+) -> ApiResult {
+    let actor = require_profile(&state, &headers)?;
+    let new: NewListing = from_body(body)?;
+    let updated = listings::add(
+        &state.db,
+        property_id(&id)?,
+        &new,
+        Some(&actor),
+        CollectionMethod::Manual,
+    )?;
+    Ok(Json(json!(updated)))
+}
+
+fn listing_id(raw: &str) -> Result<i64, ApiError> {
+    raw.parse::<i64>()
+        .ok()
+        .filter(|id| *id > 0)
+        .ok_or_else(|| Error::NotFound("There is no listing with that number.".into()).into())
+}
+
+/// What was seen on a listing on a day. Returns the property the listing is mapped to.
+async fn add_observation(
+    State(state): State<Arc<AppState>>,
+    Path(id): Path<String>,
+    headers: HeaderMap,
+    Json(body): Json<Value>,
+) -> ApiResult {
+    let actor = require_profile(&state, &headers)?;
+    let seen: ObservationInput = from_body(body)?;
+    let updated = listings::observe(
+        &state.db,
+        listing_id(&id)?,
+        &seen,
+        Some(&actor),
+        CollectionMethod::Manual,
+    )?;
+    Ok(Json(json!(updated)))
+}
+
+#[derive(Deserialize)]
+struct MoveBody {
+    property_id: i64,
+    #[serde(default)]
+    reason: String,
+}
+
+/// Corrects which property a listing is mapped to. Returns the property it now belongs to.
+async fn move_listing(
+    State(state): State<Arc<AppState>>,
+    Path(id): Path<String>,
+    headers: HeaderMap,
+    Json(body): Json<Value>,
+) -> ApiResult {
+    let actor = require_profile(&state, &headers)?;
+    let body: MoveBody = from_body(body)?;
+    let moved = listings::move_to(
+        &state.db,
+        listing_id(&id)?,
+        body.property_id,
+        &body.reason,
+        Some(&actor),
+    )?;
+    Ok(Json(json!(moved)))
 }
 
 /// Runs the same data check as the weekly scan, now. Either profile may do this. Only one run

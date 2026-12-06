@@ -20,6 +20,7 @@ import { useLoad, usePageTitle } from "../hooks";
 import { FamilyMark, FreshnessMark } from "../marks";
 import { isPlainClick } from "../router";
 import type { Dashboard, Measure, Profile, SalesVolume, Totals } from "../types";
+import { TrackedProperties } from "./TrackedProperties";
 
 const DEFAULT_COMMUNITY = "gibsons";
 
@@ -235,6 +236,8 @@ function Loaded({
           </div>
         ) : null}
       </section>
+
+      <TrackedProperties navigate={navigate} />
 
       <ComparisonSection comparisons={d.comparisons} community={d.community.name} />
 

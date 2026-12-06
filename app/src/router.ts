@@ -21,6 +21,24 @@ export function routeFor(pathname: string): RouteDef | null {
   return ROUTES.find((r) => r.path === path) ?? null;
 }
 
+/** The property pages. They are reached from the landing view and the Data page, not the rail. */
+export type PropertyRoute = { kind: "new" } | { kind: "view"; id: number } | { kind: "edit"; id: number };
+
+export function propertyRouteFor(pathname: string): PropertyRoute | null {
+  const path = normalizePath(pathname);
+  if (path === "/properties/new") return { kind: "new" };
+  const match = /^\/properties\/([1-9]\d{0,8})(\/edit)?$/.exec(path);
+  if (!match) return null;
+  const id = Number(match[1]);
+  return match[2] ? { kind: "edit", id } : { kind: "view", id };
+}
+
+export const NEW_PROPERTY_PATH = "/properties/new";
+
+export function propertyPath(id: number, edit = false): string {
+  return `/properties/${id}${edit ? "/edit" : ""}`;
+}
+
 /** Tracks the browser location. Links are ordinary anchors, so they work without scripts too. */
 export function useLocationPath(): [string, (to: string) => void] {
   const [path, setPath] = useState(() => normalizePath(window.location.pathname));

@@ -13,6 +13,33 @@ export function Logo({ size = 36 }: { size?: number }) {
   );
 }
 
+/** An ordinary link that moves within the app when clicked plainly and works as a link otherwise. */
+export function AppLink({
+  to,
+  navigate,
+  class: className,
+  children,
+}: {
+  to: string;
+  navigate: (to: string) => void;
+  class?: string;
+  children: ComponentChildren;
+}) {
+  return (
+    <a
+      href={to}
+      class={className}
+      onClick={(e) => {
+        if (!isPlainClick(e)) return;
+        e.preventDefault();
+        navigate(to);
+      }}
+    >
+      {children}
+    </a>
+  );
+}
+
 export function Message({
   kind = "info",
   title,
