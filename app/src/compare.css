@@ -1,0 +1,186 @@
+/* Comparing sources. A comparable group has a solid rule and a defined spread. Figures that cannot
+ * be compared have a dashed rule and a list of reasons. Neither state relies on colour. */
+
+.comparison {
+  margin-top: 2rem;
+  max-width: 56rem;
+}
+
+.comparison > h3 {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.2rem 0.9rem;
+  font-size: 1.2rem;
+}
+
+.kind-note {
+  color: var(--ink-soft);
+  font-size: 0.9375rem;
+  font-weight: 400;
+}
+
+.compare-none {
+  margin-top: 0.6rem;
+  padding: 0.9rem 1.1rem;
+  border-left: 4px dashed var(--ink-soft);
+  background: var(--white);
+}
+
+.compare-none p {
+  margin: 0;
+}
+
+.compare-none p + p {
+  margin-top: 0.4rem;
+}
+
+.compare-group {
+  margin-top: 1.25rem;
+  padding-top: 0.9rem;
+  border-top: 4px solid var(--basalt);
+}
+
+.compare-group > h4 {
+  display: grid;
+  gap: 0.1rem;
+  margin-bottom: 0.4rem;
+  font-size: 1.0625rem;
+}
+
+.scope-line {
+  color: var(--ink-soft);
+  font-size: 0.9375rem;
+  font-weight: 400;
+}
+
+.compare-table .cell-left {
+  text-align: left;
+}
+
+.compare-table thead th:nth-child(3),
+.compare-table thead th:nth-child(4) {
+  text-align: left;
+}
+
+.compare-table tr.is-left-out td:nth-child(2) {
+  color: var(--ink-soft);
+}
+
+.left-out {
+  display: block;
+  margin-top: 0.15rem;
+  max-width: 17rem;
+  margin-left: auto;
+  font-size: 0.875rem;
+  font-weight: 400;
+  line-height: 1.35;
+  color: var(--problem);
+}
+
+.compare-table .status {
+  display: inline-flex;
+}
+
+.variance {
+  display: grid;
+  gap: 0.3rem;
+  margin-top: 1rem;
+  padding: 0.9rem 1.1rem;
+  border-left: 4px solid var(--basalt);
+  background: var(--glass);
+}
+
+.variance p {
+  margin: 0;
+}
+
+.variance-head {
+  font-family: var(--font-display);
+  font-size: 1.6rem;
+  font-weight: 500;
+  line-height: 1.2;
+}
+
+.variance-def {
+  margin-top: 0.3rem;
+  color: var(--ink-soft);
+  font-size: 0.9375rem;
+  max-width: 62ch;
+}
+
+.variance.is-none {
+  border-left-style: dashed;
+  background: var(--white);
+}
+
+.variance.is-none .variance-head {
+  font-size: 1.2rem;
+  color: var(--ink-soft);
+}
+
+.mismatches {
+  margin-top: 1.5rem;
+  padding: 0.9rem 1.1rem;
+  border-left: 4px dashed var(--water);
+  background: var(--white);
+}
+
+.mismatches h4 {
+  margin: 0 0 0.3rem;
+  font-size: 1.0625rem;
+}
+
+.mismatches > p {
+  margin: 0 0 0.8rem;
+  max-width: 62ch;
+}
+
+.mismatches > ul {
+  display: grid;
+  gap: 1rem;
+}
+
+.mismatch-pair {
+  margin: 0 0 0.3rem;
+}
+
+.reasons {
+  padding-left: 1.1rem;
+  list-style: disc;
+  display: grid;
+  gap: 0.3rem;
+  max-width: 62ch;
+}
+
+.cell-body {
+  display: block;
+  min-width: 0;
+}
+
+@media (max-width: 52rem) {
+  /* Stacked: every cell is a label on the left and its content on the right. */
+  .compare-table .cell-left,
+  .compare-table .cell-body {
+    text-align: right;
+  }
+
+  .compare-table .status {
+    justify-content: flex-end;
+  }
+
+  .compare-table .left-out {
+    max-width: none;
+  }
+
+  /* A fixed label column, so long content (the trust note, the age and method) wraps beside the
+     label instead of squeezing it. */
+  .compare-table td {
+    grid-template-columns: 7.5rem minmax(0, 1fr);
+    gap: 0.75rem;
+  }
+
+  .compare-table td::before {
+    padding-right: 0;
+  }
+}

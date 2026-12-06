@@ -1,0 +1,26 @@
+[package]
+name = "sunshine-core"
+version = "0.1.0"
+edition = "2024"
+description = "Sunshine Scanner core: storage, settings, LAN server and request safeguards"
+publish = false
+
+[dependencies]
+axum = "0.8.9"
+chrono = "0.4.45"
+csv = "1.4.0"
+jiff = "1.1.0"
+rusqlite = { version = "0.43.0", features = ["bundled"] }
+serde = { version = "1.0.229", features = ["derive"] }
+serde_json = "1.0.154"
+sha2 = "0.11.3"
+thiserror = "2.0.21"
+tokio = { version = "1.54.1", features = ["rt-multi-thread", "net", "macros", "sync", "time", "signal"] }
+tracing = "0.1.44"
+ureq = { version = "3.6.0", default-features = false, features = ["native-tls", "gzip"] }
+
+[dev-dependencies]
+http-body-util = "0.1.5"
+tempfile = "3.27.0"
+tokio = { version = "1.54.1", features = ["io-util", "rt-multi-thread", "macros", "net"] }
+tower = { version = "0.5.3", features = ["util"] }

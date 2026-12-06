@@ -1,0 +1,636 @@
+/* The Market page.
+ *
+ * One vocabulary of ink carries the state of the data everywhere on this page:
+ *   solid     reported, complete
+ *   hatched   in progress, so far
+ *   dashed    not available
+ * Colour only reinforces; every state is also written in words. */
+
+:root {
+  --gutter: clamp(0.4rem, 2vw, 1.4rem);
+  --axis: 3.25rem;
+}
+
+/* ---- controls ---------------------------------------------------------------------------- */
+
+.controls {
+  display: grid;
+  grid-template-columns: minmax(0, 22rem) minmax(0, 22rem);
+  gap: 1rem 1.5rem;
+  align-items: end;
+}
+
+.controls-help {
+  grid-column: 1 / -1;
+  max-width: 62ch;
+  margin: 0;
+}
+
+/* ---- overview: ruled readings, not cards ---------------------------------------------------- */
+
+.overview-head {
+  display: grid;
+  gap: 0.25rem;
+}
+
+.overview-head h2 {
+  margin: 0;
+}
+
+.overview-head .hint {
+  margin: 0;
+}
+
+.save-note {
+  min-height: 1.6rem;
+  margin: 0.4rem 0 0.6rem;
+  color: var(--kelp);
+  font-weight: 700;
+}
+
+.overview {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 2.5rem;
+}
+
+.reading {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+  padding-top: 0.9rem;
+  border-top: 4px solid var(--basalt);
+}
+
+.reading.is-missing {
+  border-top: 4px dashed var(--ink-soft);
+}
+
+.reading-head h3 {
+  font-size: 1.2rem;
+  line-height: 1.25;
+}
+
+.kind {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  margin: 0.15rem 0 0;
+  color: var(--ink-soft);
+  font-size: 0.9375rem;
+}
+
+.reading-figure {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.2rem 0.9rem;
+  margin: 0.4rem 0 0;
+}
+
+.reading-figure .num {
+  font-family: var(--font-display);
+  font-weight: 500;
+  font-size: clamp(3.5rem, 9vw, 4.75rem);
+  line-height: 0.95;
+  letter-spacing: -0.02em;
+  font-variant-numeric: lining-nums tabular-nums;
+}
+
+.reading-figure .unit {
+  max-width: 12.5rem;
+  font-weight: 700;
+  line-height: 1.3;
+}
+
+.reading-period {
+  margin: 0;
+  font-weight: 700;
+}
+
+.reading-change {
+  margin: 0;
+}
+
+.reading-note {
+  display: block;
+  color: var(--ink-soft);
+  font-size: 0.9375rem;
+}
+
+.reading-na {
+  margin: 0.5rem 0 0;
+  font-family: var(--font-display);
+  font-size: 1.75rem;
+  line-height: 1.15;
+  color: var(--ink-soft);
+}
+
+.reading-why {
+  margin: 0;
+  color: var(--ink-soft);
+}
+
+.reading-flag {
+  margin: 0.2rem 0 0;
+  padding-left: 0.7rem;
+  border-left: 3px dashed var(--water);
+  font-size: 0.9375rem;
+  color: var(--ink-soft);
+}
+
+.reading-also {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 1.5rem;
+  margin: 0.2rem 0 0;
+}
+
+.reading-also dt {
+  color: var(--ink-soft);
+  font-size: 0.875rem;
+}
+
+.reading-also dd {
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.reading-body {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 20rem), 1fr));
+  gap: 1.25rem 3rem;
+  align-items: start;
+}
+
+.reading-main {
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+  min-width: 0;
+}
+
+/* The provenance sits beside the figure on a wide page and under it on a narrow one. */
+.provenance {
+  display: grid;
+  grid-template-columns: 6.2rem minmax(0, 1fr);
+  gap: 0.45rem 1rem;
+  margin: 0.5rem 0 0;
+  padding-top: 0.8rem;
+  border-top: 1px solid var(--rule);
+  font-size: 0.9375rem;
+  line-height: 1.4;
+}
+
+.provenance dt {
+  color: var(--ink-soft);
+}
+
+.provenance dd {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.provenance .how {
+  color: var(--ink-soft);
+}
+
+.reading-hide {
+  align-self: flex-start;
+  margin-top: 0.35rem;
+  font-size: 0.9375rem;
+}
+
+.stale-hold {
+  display: grid;
+  gap: 0.6rem;
+  justify-items: start;
+  padding: 0.9rem 1.1rem;
+  border-left: 4px solid var(--problem);
+  background: var(--problem-bg);
+}
+
+.stale-hold p {
+  margin: 0;
+}
+
+/* ---- measures still waiting for a source --------------------------------------------------- */
+
+.waiting {
+  max-width: 56rem;
+  margin-top: 2.5rem;
+}
+
+.waiting h3 {
+  margin-bottom: 0.45rem;
+  font-size: 1.0625rem;
+}
+
+.waiting > ul {
+  border-top: 3px dashed var(--ink-soft);
+}
+
+.waiting-row {
+  display: grid;
+  grid-template-columns: minmax(0, 15rem) minmax(0, 1fr) 4rem;
+  gap: 0.3rem 1.5rem;
+  align-items: start;
+  padding: 0.9rem 0;
+  border-bottom: 1px solid var(--rule);
+}
+
+.waiting-name {
+  display: grid;
+  gap: 0.25rem;
+}
+
+.waiting-name .kind {
+  margin: 0;
+}
+
+.waiting-why {
+  margin: 0;
+  color: var(--ink-soft);
+}
+
+.waiting-row .link-button {
+  justify-self: end;
+}
+
+.waiting-why strong {
+  color: var(--basalt);
+}
+
+/* ---- measures the profile has hidden ----------------------------------------------------- */
+
+.hidden-measures {
+  margin-top: 2.25rem;
+  max-width: 48rem;
+}
+
+.hidden-measures h3 {
+  margin-bottom: 0.4rem;
+  font-size: 1.0625rem;
+}
+
+.hidden-measures ul {
+  border-top: 1px solid var(--rule);
+}
+
+.hidden-measures li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 0.25rem 1.25rem;
+  padding: 0.6rem 0;
+  border-bottom: 1px solid var(--rule);
+}
+
+.hidden-name {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  font-weight: 700;
+}
+
+.hidden-state {
+  color: var(--ink-soft);
+  font-size: 0.9375rem;
+}
+
+/* ---- marks ----------------------------------------------------------------------------- */
+
+.family-mark {
+  flex: none;
+  color: var(--basalt);
+}
+
+.family-sold {
+  fill: currentColor;
+}
+
+.family-asking {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+}
+
+.family-benchmark {
+  fill: currentColor;
+  fill-opacity: 0.25;
+  stroke: currentColor;
+  stroke-width: 1.6;
+}
+
+.status.fresh-fresh,
+.status.fresh-current,
+.status.fresh-aging,
+.status.fresh-stale {
+  gap: 0.45rem;
+}
+
+.status.fresh-fresh::before,
+.status.fresh-current::before,
+.status.fresh-aging::before,
+.status.fresh-stale::before {
+  content: none;
+}
+
+.status.fresh-fresh,
+.status.fresh-current {
+  color: var(--kelp);
+}
+
+.status.fresh-aging {
+  color: var(--water);
+}
+
+.status.fresh-stale {
+  color: var(--problem);
+}
+
+.fresh-mark {
+  flex: none;
+}
+
+.fresh-mark path {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.7;
+  stroke-linecap: round;
+}
+
+.fresh-mark .off {
+  stroke-dasharray: 0.5 3.2;
+  opacity: 0.6;
+}
+
+/* ---- the year chart: a tide table ---------------------------------------------------------- */
+
+.segmented {
+  display: flex;
+  flex-wrap: wrap;
+  margin: 1rem 0 0;
+  padding: 0;
+  border: 0;
+}
+
+.segmented legend {
+  padding: 0;
+  margin-bottom: 0.4rem;
+  font-weight: 700;
+}
+
+.segmented label {
+  position: relative;
+  cursor: pointer;
+}
+
+.segmented input {
+  position: absolute;
+  opacity: 0;
+  inset: 0;
+  margin: 0;
+  cursor: pointer;
+}
+
+.segmented span {
+  display: block;
+  margin-right: -2px;
+  padding: 0.5rem 1rem;
+  border: 2px solid var(--basalt);
+  background: var(--white);
+  font-weight: 700;
+}
+
+.segmented label.is-on span {
+  background: var(--basalt);
+  color: var(--fog);
+}
+
+.segmented label:focus-within span {
+  outline: 3px solid var(--water);
+  outline-offset: 3px;
+  position: relative;
+  z-index: 1;
+}
+
+.tide {
+  margin: 1.5rem 0 0;
+}
+
+.tide-plot {
+  position: relative;
+  height: 17rem;
+  margin: 1.5rem 0 0 var(--axis);
+}
+
+.tide-grid {
+  position: absolute;
+  inset: 0;
+}
+
+.tide-tick {
+  position: absolute;
+  left: 0;
+  right: 0;
+  border-top: 1px solid var(--rule);
+}
+
+.tide-tick:first-child {
+  border-top: 2px solid var(--basalt);
+}
+
+.tide-tick span {
+  position: absolute;
+  left: calc(var(--axis) * -1);
+  width: calc(var(--axis) - 0.6rem);
+  text-align: right;
+  transform: translateY(-50%);
+  color: var(--ink-soft);
+  font-size: 0.875rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.tide-bars {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  gap: var(--gutter);
+  margin: 0;
+  padding: 0 0.5rem;
+  list-style: none;
+}
+
+.tide-col {
+  position: relative;
+  flex: 1 1 0;
+  min-width: 0;
+  height: 100%;
+}
+
+.tide-bar {
+  position: absolute;
+  left: 10%;
+  right: 10%;
+  bottom: 0;
+  box-sizing: border-box;
+  border: 2px solid var(--water);
+  background: var(--glass);
+}
+
+.tide-solid {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  background: var(--basalt);
+}
+
+.tide-bar.is-progress {
+  border-style: dashed;
+  background: var(--white);
+}
+
+.tide-bar.is-progress .tide-solid {
+  background: repeating-linear-gradient(135deg, var(--water) 0 4px, var(--glass) 4px 8px);
+}
+
+.tide-bar.is-missing {
+  border: 2px dashed var(--ink-soft);
+  background: transparent;
+}
+
+.tide-value {
+  position: absolute;
+  left: -20%;
+  right: -20%;
+  text-align: center;
+  font-weight: 700;
+  font-size: 0.9375rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.tide-col.is-selected .tide-bar {
+  border-width: 3px;
+  border-color: var(--basalt);
+}
+
+.tide-col.is-selected .tide-value {
+  font-size: 1.0625rem;
+}
+
+.tide-years {
+  display: flex;
+  gap: var(--gutter);
+  margin: 0.5rem 0 0 var(--axis);
+  padding: 0 0.5rem;
+}
+
+.tide-years span {
+  flex: 1 1 0;
+  min-width: 0;
+  text-align: center;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.year-fresh {
+  margin: 0.5rem 0 0;
+}
+
+.tide-years small {
+  display: block;
+  white-space: nowrap;
+  font-weight: 400;
+  color: var(--ink-soft);
+  font-size: 0.8125rem;
+  line-height: 1.2;
+}
+
+.tide-years .is-selected {
+  text-decoration: underline;
+  text-decoration-thickness: 3px;
+  text-underline-offset: 4px;
+}
+
+.tide-key {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem 1.5rem;
+  margin: 1.1rem 0 0 var(--axis);
+  font-size: 0.9375rem;
+}
+
+.key-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.swatch {
+  flex: none;
+  width: 1.1rem;
+  height: 1.1rem;
+  box-sizing: border-box;
+  border: 2px solid var(--water);
+}
+
+.swatch-solid {
+  background: var(--basalt);
+}
+
+.swatch-rest {
+  background: var(--glass);
+}
+
+.swatch-progress {
+  border-style: dashed;
+  background: repeating-linear-gradient(135deg, var(--water) 0 3px, var(--glass) 3px 6px);
+}
+
+.swatch-missing {
+  border: 2px dashed var(--ink-soft);
+}
+
+.data-table tr.is-selected {
+  background: var(--glass);
+}
+
+/* ---- narrow screens --------------------------------------------------------------------- */
+
+@media (max-width: 52rem) {
+  :root {
+    --axis: 2.6rem;
+  }
+
+  .controls {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .tide-plot {
+    height: 14rem;
+  }
+
+  .tide-value {
+    font-size: 0.8125rem;
+  }
+
+  .tide-years span {
+    font-size: 0.8125rem;
+  }
+
+  .tide-years small {
+    font-size: 0.6875rem;
+  }
+
+  .hidden-measures li,
+  .waiting-row {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .segmented span {
+    padding: 0.5rem 0.7rem;
+  }
+}

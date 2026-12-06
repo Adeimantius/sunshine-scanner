@@ -1,0 +1,92 @@
+import { useEffect, useState } from "preact/hooks";
+import { ApiError, api, setActiveProfile } from "./api";
+import { Async, Message, PageHead, ProfilePicker, Shell } from "./components";
+import { useLoad } from "./hooks";
+import { forgetProfile, rememberProfile, rememberedProfile } from "./profile";
+import { isPlainClick, routeFor, useLocationPath } from "./router";
+import type { Profile, Session } from "./types";
+import { DataPage } from "./pages/DataPage";
+import { MarketPage } from "./pages/MarketPage";
+import { SettingsPage } from "./pages/SettingsPage";
+
+export function App() {
+  const { result, reload } = useLoad<Session>(api.session);
+  return (
+    <Async result={result} onRetry={reload}>
+      {(session) => <Signed session={session} />}
+    </Async>
+  );
+}
+
+function Signed({ session }: { session: Session }) {
+  const [profiles, setProfiles] = useState<Profile[]>(session.profiles);
+  const [chosen, setChosen] = useState<string | null>(rememberedProfile());
+  const [switching, setSwitching] = useState(false);
+  const [path, navigate] = useLocationPath();
+
+  const profile = profiles.find((p) => p.id === chosen) ?? null;
+
+  // A remembered profile that no longer exists is dropped, so the picker is shown again.
+  useEffect(() => {
+    if (chosen && !profile) {
+      forgetProfile();
+      setChosen(null);
+    }
+  }, [chosen, profile]);
+
+  setActiveProfile(profile ? profile.id : null);
+
+  if (!profile || switching) {
+    return (
+      <ProfilePicker
+        profiles={profiles}
+        current={profile?.id ?? null}
+        onCancel={profile ? () => setSwitching(false) : undefined}
+        onChoose={(id) => {
+          rememberProfile(id);
+          setChosen(id);
+          setSwitching(false);
+        }}
+      />
+    );
+  }
+
+  const route = routeFor(path);
+
+  return (
+    <Shell profile={profile} path={path} navigate={navigate} onSwitchProfile={() => setSwitching(true)}>
+      {route?.path === "/" ? <MarketPage key={profile.id} profile={profile} navigate={navigate} /> : null}
+      {route?.path === "/data" ? <DataPage profiles={profiles} /> : null}
+      {route?.path === "/settings" ? (
+        <SettingsPage profiles={profiles} isLocal={session.is_local} onProfilesChanged={setProfiles} />
+      ) : null}
+      {route === null ? <NotFound navigate={navigate} /> : null}
+    </Shell>
+  );
+}
+
+function NotFound({ navigate }: { navigate: (to: string) => void }) {
+  return (
+    <>
+      <PageHead title="Page not found" />
+      <Message>
+        <p>
+          There is no page at this address.{" "}
+          <a
+            href="/"
+            onClick={(e) => {
+              if (!isPlainClick(e)) return;
+              e.preventDefault();
+              navigate("/");
+            }}
+          >
+            Go to the market page
+          </a>
+          .
+        </p>
+      </Message>
+    </>
+  );
+}
+
+export { ApiError };

@@ -1,0 +1,111 @@
+/* Source rules (Settings) and source history (Settings and Data). */
+
+.sources-stack {
+  gap: 3rem;
+  max-width: 42rem;
+}
+
+.source-form {
+  display: grid;
+  gap: 1.25rem;
+  padding-top: 1rem;
+  border-top: 4px solid var(--basalt);
+}
+
+.source-form header h3 {
+  font-size: 1.25rem;
+}
+
+.source-form header .hint {
+  margin: 0.25rem 0 0;
+}
+
+.rules {
+  display: grid;
+  gap: 0.6rem;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.rules legend {
+  padding: 0;
+  margin-bottom: 0.4rem;
+  font-weight: 700;
+}
+
+.choice {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: start;
+  gap: 0.75rem;
+  cursor: pointer;
+}
+
+.choice input {
+  width: 1.4rem;
+  height: 1.4rem;
+  margin: 0.15rem 0 0;
+  accent-color: var(--basalt);
+}
+
+.choice.terms {
+  padding: 0.8rem 1rem;
+  border-left: 4px solid var(--water);
+  background: var(--glass);
+}
+
+.pending {
+  padding: 0.9rem 1.1rem;
+  border-left: 4px dashed var(--water);
+  background: var(--white);
+}
+
+.pending h4 {
+  margin: 0 0 0.25rem;
+  font-size: 1rem;
+}
+
+.pending h4:not(:first-child) {
+  margin-top: 0.8rem;
+}
+
+.pending ul {
+  padding-left: 1.1rem;
+  list-style: disc;
+}
+
+.history {
+  margin-top: 0.25rem;
+}
+
+.history ol {
+  display: grid;
+  gap: 0.9rem;
+  margin: 0.8rem 0 0;
+  padding: 0;
+  list-style: none;
+  border-left: 2px solid var(--rule);
+}
+
+.history li {
+  padding-left: 1rem;
+}
+
+.history p {
+  margin: 0;
+}
+
+.history .what {
+  font-weight: 700;
+}
+
+.history .who {
+  color: var(--ink-soft);
+  font-size: 0.9375rem;
+}
+
+.history .why {
+  margin-top: 0.15rem;
+  max-width: 62ch;
+}
