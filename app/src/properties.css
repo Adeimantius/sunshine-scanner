@@ -373,6 +373,17 @@ details > summary {
   color: var(--problem);
 }
 
+/* A relisting and a disagreement between sources are neither good nor bad news. */
+.tone-relist,
+.tone-differ {
+  color: var(--water);
+}
+
+.observations .why {
+  color: var(--ink-soft);
+  font-size: 0.9375rem;
+}
+
 .observations .what .icon {
   margin-right: 0.35rem;
 }
@@ -384,4 +395,146 @@ details > summary {
 
 .none {
   margin: 0 0 0.5rem;
+}
+
+/* ---- alerts and what changed since a profile last looked (ticket #16) ---------------------- */
+
+.alert-list,
+.since-list,
+.alert-properties {
+  display: grid;
+  gap: 1rem;
+  padding: 0;
+  list-style: none;
+}
+
+.alert {
+  padding: 0.8rem 1rem;
+  border-left: 4px solid var(--rule);
+  background: var(--white);
+}
+
+.alert.is-unread {
+  border-left-color: var(--water);
+}
+
+.alert p {
+  margin: 0.15rem 0;
+}
+
+.alert .what,
+.alert .said,
+.since .what {
+  font-weight: 700;
+}
+
+.alert .where,
+.alert .why,
+.alert .who,
+.since .why,
+.since .who {
+  color: var(--ink-soft);
+  font-size: 0.9375rem;
+}
+
+.alert .dot {
+  display: inline-block;
+  width: 0.6rem;
+  height: 0.6rem;
+  margin-right: 0.5rem;
+  border-radius: 50%;
+  background: var(--water);
+}
+
+.alert .said .icon {
+  margin-right: 0.35rem;
+}
+
+/* A daily summary holds several alerts. Each keeps its own types and what it showed. */
+.alert .entry {
+  margin-top: 0.4rem;
+}
+
+.alert .entry.is-one-of-many {
+  margin-top: 0.8rem;
+  padding-left: 0.8rem;
+  border-left: 2px solid var(--rule);
+}
+
+.alert .entry-kind {
+  font-weight: 700;
+}
+
+.alert-regions {
+  margin-top: 0.5rem;
+}
+
+.alert .actions {
+  display: flex;
+  gap: 1.25rem;
+  margin-top: 0.4rem;
+}
+
+.tag.is-new {
+  border-color: var(--water);
+  color: var(--water);
+}
+
+.tag.is-old {
+  border-color: var(--problem);
+  color: var(--problem);
+}
+
+.since-list {
+  gap: 0.8rem;
+  border-left: 2px solid var(--rule);
+}
+
+.since-list li {
+  padding-left: 1rem;
+}
+
+.since .byline {
+  margin: 0 0 0.6rem;
+}
+
+.alert-kinds {
+  display: grid;
+  gap: 0.75rem;
+  margin: 0 0 1rem;
+  padding: 0;
+  border: 0;
+}
+
+.alert-kinds legend {
+  margin-bottom: 0.5rem;
+  font-weight: 700;
+}
+
+.alert-kinds .help {
+  display: block;
+  color: var(--ink-soft);
+  font-size: 0.9375rem;
+}
+
+.alert-kinds.is-nested {
+  grid-template-columns: repeat(auto-fit, minmax(12rem, 1fr));
+  margin: 0.6rem 0 0 1rem;
+}
+
+.alert-property {
+  padding: 0.6rem 0;
+  border-top: 1px solid var(--rule);
+}
+
+.alert-property-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem 1rem;
+}
+
+.alert-property-head .meta {
+  color: var(--ink-soft);
 }

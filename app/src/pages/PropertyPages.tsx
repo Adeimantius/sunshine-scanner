@@ -1,6 +1,7 @@
 import { type ComponentChildren, createContext } from "preact";
-import { useContext, useState } from "preact/hooks";
+import { useContext, useEffect, useState } from "preact/hooks";
 import { ApiError, api } from "../api";
+import { changesSince } from "../alerts";
 import { AppLink, Async, Message, PageHead } from "../components";
 import { Icon, Stat, StatusPill } from "../icons";
 import { useLoad, usePageTitle } from "../hooks";
@@ -49,13 +50,17 @@ import type { Listing, NoteKind, Profile, PropertyDetail } from "../types";
 interface Props {
   route: PropertyRoute;
   profiles: Profile[];
+  /** The profile selected on this device. */
+  me: string;
   navigate: (to: string) => void;
+  /** Called after a visit is recorded, so the alerts count is read again. */
+  onViewed: () => void;
 }
 
-export function PropertyPage({ route, profiles, navigate }: Props) {
+export function PropertyPage({ route, profiles, me, navigate, onViewed }: Props) {
   if (route.kind === "new") return <NewProperty navigate={navigate} />;
   if (route.kind === "edit") return <EditProperty key={route.id} id={route.id} navigate={navigate} />;
-  return <ViewProperty key={route.id} id={route.id} profiles={profiles} navigate={navigate} />;
+  return <ViewProperty key={route.id} id={route.id} profiles={profiles} me={me} navigate={navigate} onViewed={onViewed} />;
 }
 
 // ---- pieces shared by the forms ----------------------------------------------------------------
@@ -583,16 +588,30 @@ function LotSize({
 function ViewProperty({
   id,
   profiles,
+  me,
   navigate,
+  onViewed,
 }: {
   id: number;
   profiles: Profile[];
+  me: string;
   navigate: (to: string) => void;
+  onViewed: () => void;
 }) {
   const detail = useLoad(() => api.property(id), String(id));
+  const ready = detail.result.state === "ready";
+
+  // Opening a property is recorded after it has loaded. The page was given the date of the visit
+  // before this one, so it can say what changed since, and that date does not move while the page
+  // is open.
+  useEffect(() => {
+    if (!ready) return;
+    api.markViewed(id).then(onViewed, () => {});
+  }, [id, ready]);
+
   return (
     <Async result={detail.result} onRetry={detail.reload}>
-      {(d) => <PropertyView initial={d} profiles={profiles} navigate={navigate} />}
+      {(d) => <PropertyView initial={d} profiles={profiles} me={me} navigate={navigate} />}
     </Async>
   );
 }
@@ -603,6 +622,45 @@ function Fact({ label, children }: { label: string; children: ComponentChildren 
       <dt>{label}</dt>
       <dd>{children}</dd>
     </>
+  );
+}
+
+/**
+ * What others recorded since this profile last opened the property. The date it last looked is
+ * always shown. A property it has never opened says so instead of listing everything.
+ */
+function SinceSection({
+  detail,
+  lastViewed,
+  me,
+  profiles,
+}: {
+  detail: PropertyDetail;
+  lastViewed: string | null;
+  me: string;
+  profiles: Profile[];
+}) {
+  const items = lastViewed === null ? [] : changesSince(detail, lastViewed, me);
+  return (
+    <section class="section since" aria-labelledby="since-heading">
+      <h2 id="since-heading">Since you looked</h2>
+      <p class="byline">{lastViewed === null ? "First visit" : `Last viewed ${formatWhen(lastViewed)}`}</p>
+      {lastViewed === null ? null : items.length === 0 ? (
+        <p class="none">{NONE}</p>
+      ) : (
+        <ol class="since-list">
+          {items.map((i) => (
+            <li key={i.key}>
+              <p class="what">{i.text}</p>
+              {i.detail ? <p class="why">{i.detail}</p> : null}
+              <p class="who">
+                <Byline who={whoEntered(i.by, "imported", profiles)} at={i.at} />
+              </p>
+            </li>
+          ))}
+        </ol>
+      )}
+    </section>
   );
 }
 
@@ -618,13 +676,18 @@ function Byline({ who, at }: { who: string; at: string }) {
 export function PropertyView({
   initial,
   profiles,
+  me,
   navigate,
 }: {
   initial: PropertyDetail;
   profiles: Profile[];
+  /** The profile selected on this device. Without one, nothing is said about what is new. */
+  me?: string;
   navigate: (to: string) => void;
 }) {
   const [detail, setDetail] = useState(initial);
+  // When this profile last opened the property, from before this visit. Kept as it first arrived.
+  const [lastViewed] = useState(initial.last_viewed_at);
   const [problem, setProblem] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [reason, setReason] = useState("");
@@ -675,6 +738,10 @@ export function PropertyView({
           </AppLink>
         </div>
       )}
+
+      {me !== undefined && lastViewed !== undefined ? (
+        <SinceSection detail={detail} lastViewed={lastViewed} me={me} profiles={profiles} />
+      ) : null}
 
       <section class="section" aria-labelledby="details-heading">
         <h2 id="details-heading">Property</h2>
@@ -883,14 +950,15 @@ function ListingCard({
       </p>
 
       <ol class="observations">
-        {l.observations.map((o, i) => {
-          const said = describeObservation(o, l.observations[i + 1] ?? null);
+        {l.observations.map((o) => {
+          const said = describeObservation(o);
           return (
             <li key={o.id}>
               <p class={`what tone-${said.tone}`}>
                 {said.tone === "down" || said.tone === "up" ? <Icon name={said.tone} size={12} /> : null}
                 {said.text}
               </p>
+              {said.detail ? <p class="why">{said.detail}</p> : null}
               {o.note ? <p class="why">{o.note}</p> : null}
               <p class="who">
                 {formatDay(o.observed_on)} {"\u00b7"} {o.source_name} {"\u00b7"}{" "}

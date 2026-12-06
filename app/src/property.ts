@@ -1,5 +1,6 @@
 import type { IconName } from "./icons";
 import type {
+  HistoryEvent,
   NewPropertyBody,
   NoteBody,
   NoteKind,
@@ -148,6 +149,19 @@ const when = new Intl.DateTimeFormat("en-CA", {
 export function formatWhen(iso: string): string {
   const date = new Date(iso);
   return Number.isNaN(date.getTime()) ? iso : when.format(date);
+}
+
+const dateOnly = new Intl.DateTimeFormat("en-CA", {
+  timeZone: "America/Vancouver",
+  year: "numeric",
+  month: "short",
+  day: "numeric",
+});
+
+/** For example "Dec 6, 2026", from a moment in time, as the day it is in Vancouver. */
+export function formatDate(iso: string): string {
+  const date = new Date(iso);
+  return Number.isNaN(date.getTime()) ? iso : dateOnly.format(date);
 }
 
 /** For example "Dec 6, 2026", from a `YYYY-MM-DD` day. Anything else is shown as it was written. */
@@ -577,32 +591,103 @@ export function describeChange(c: PropertyChange): { what: string; detail: strin
   }
 }
 
-export type Tone = "first" | "same" | "down" | "up" | "status";
+export type Tone = "first" | "same" | "down" | "up" | "status" | "relist" | "differ";
+
+function firstSighting(o: Observation): string {
+  return o.asking_price === null ? o.status_label : `${o.status_label} \u00b7 ${formatPrice(o.asking_price)}`;
+}
+
+function percentText(percent: number): string {
+  return `${percent < 0 ? "\u2212" : "+"}${Math.abs(percent).toFixed(1)}%`;
+}
 
 /**
- * What one sighting of a listing shows, against the sighting before it (the next-older one, or
- * null for the first). The tone picks the arrow and colour: a price drop is green and a rise is
- * red, as they are for someone buying. A change is only known to be between two days someone
- * looked, so it is never dated more precisely than the sighting.
+ * "before \u2192 after" for a price, with the percentage only when both prices are known. A price
+ * that is not known on either side is a dash, never zero, and has no percentage. Null when there
+ * is no price on either side.
  */
-export function describeObservation(o: Observation, previous: Observation | null): { text: string; tone: Tone } {
-  if (previous === null) {
-    return { text: o.asking_price === null ? o.status_label : `${o.status_label} \u00b7 ${formatPrice(o.asking_price)}`, tone: "first" };
-  }
-  const parts: string[] = [];
-  let tone: Tone = "status";
-  if (o.status !== previous.status) parts.push(`${previous.status_label} \u2192 ${o.status_label}`);
-  if (o.asking_price !== previous.asking_price) {
-    let text = `${formatPrice(previous.asking_price)} \u2192 ${formatPrice(o.asking_price)}`;
-    if (o.asking_price !== null && previous.asking_price !== null) {
-      const diff = o.asking_price - previous.asking_price;
-      text += ` (${diff < 0 ? "\u2212" : "+"}${((Math.abs(diff) / previous.asking_price) * 100).toFixed(1)}%)`;
-      tone = diff < 0 ? "down" : "up";
+function priceMove(e: HistoryEvent): string | null {
+  if (e.from_price === null && e.to_price === null) return null;
+  if (e.change_dollars === 0) return `Same price ${formatPrice(e.to_price)}`;
+  const pct = e.change_percent === null ? "" : ` (${percentText(e.change_percent)})`;
+  return `${formatPrice(e.from_price)} \u2192 ${formatPrice(e.to_price)}${pct}`;
+}
+
+function withTail(head: string, tail: string | null): string {
+  return tail === null ? head : `${head} \u00b7 ${tail}`;
+}
+
+function describeEvent(e: HistoryEvent, o: Observation): { text: string; tone: Tone } {
+  switch (e.kind) {
+    case "first_seen":
+      return { text: firstSighting(o), tone: "first" };
+    case "unchanged":
+      return { text: "No change", tone: "same" };
+    case "price_cut":
+      return { text: priceMove(e) ?? NONE, tone: "down" };
+    case "price_raised":
+      return { text: priceMove(e) ?? NONE, tone: "up" };
+    case "price_shown":
+    case "price_blank":
+      return { text: priceMove(e) ?? NONE, tone: "status" };
+    case "status_changed":
+      return {
+        text: `${e.from_status_label ?? NONE} \u2192 ${e.to_status_label ?? NONE}`,
+        tone: "status",
+      };
+    case "relisted":
+      return { text: withTail("Relisted", priceMove(e)), tone: "relist" };
+    case "new_listing":
+      return { text: withTail("New listing", priceMove(e)), tone: "relist" };
+    case "listed_after_sale":
+      return { text: "Listed after sale", tone: "relist" };
+    case "sources_differ": {
+      const parts: string[] = [];
+      if (e.from_status !== e.to_status) parts.push(`${e.to_status_label ?? NONE} vs ${e.from_status_label ?? NONE}`);
+      if (e.from_price !== e.to_price) parts.push(`${formatPrice(e.to_price)} vs ${formatPrice(e.from_price)}`);
+      const other = o.compared_with?.source_name ?? "another source";
+      return { text: withTail(`Differs from ${other}`, parts.join(" \u00b7 ") || null), tone: "differ" };
     }
-    parts.push(text);
+    default:
+      // A kind this version does not know is shown as seen, never guessed at.
+      return { text: firstSighting(o), tone: "first" };
   }
-  if (parts.length === 0) return { text: "No change", tone: "same" };
-  return { text: parts.join(" \u00b7 "), tone };
+}
+
+/** The earlier listing a relisting follows, in a few words: "After R1 expired Sep 1, 2026". */
+function describeEarlier(e: HistoryEvent): string | null {
+  const earlier = e.earlier;
+  if (earlier === null) return null;
+  const which = earlier.listing_number ?? "the earlier listing";
+  const status = earlier.status_label.toLowerCase();
+  const day = formatDay(earlier.last_seen_on);
+  return e.kind === "new_listing" ? `${which} last seen ${status} ${day}` : `After ${which} ${status} ${day}`;
+}
+
+/**
+ * What one sighting of a listing shows, read from the events the server worked out for it (see
+ * core/src/history.rs). `tone` picks the arrow and colour: a price drop is green and a rise is
+ * red, as they are for someone buying. `detail` says which earlier sighting a change is against,
+ * or which listing a relisting follows. A change is only known to be between two days someone
+ * looked, so it is dated "Since" the earlier day and never more precisely. A sighting the server
+ * sent no events for is shown as seen, not as a change.
+ */
+export function describeObservation(o: Observation): { text: string; tone: Tone; detail: string | null } {
+  if (o.events.length === 0) return { text: firstSighting(o), tone: "first", detail: null };
+
+  const described = o.events.map((e) => describeEvent(e, o));
+  const tone = described.find((d) => d.tone === "down" || d.tone === "up")?.tone ?? described[0]?.tone ?? "first";
+  const text = described.map((d) => d.text).join(" \u00b7 ");
+
+  const listingEvent = o.events.find((e) => e.earlier !== null);
+  if (listingEvent) return { text, tone, detail: describeEarlier(listingEvent) };
+
+  const against = o.compared_with;
+  const isChange = o.events.some((e) => e.kind !== "first_seen" && e.kind !== "unchanged" && e.kind !== "sources_differ");
+  if (against === null || !isChange) return { text, tone, detail: null };
+  const sameSource = against.source_name.trim().toLowerCase() === o.source_name.trim().toLowerCase();
+  const since = `Since ${formatDay(against.observed_on)}`;
+  return { text, tone, detail: sameSource ? since : `${since} \u00b7 ${against.source_name}` };
 }
 
 export function kindLabel(kind: string): string {

@@ -357,6 +357,51 @@ export interface PropertyChange {
   reason: string;
 }
 
+/** What a sighting shows happened. Worked out by the server (core/src/history.rs), never stored. */
+export type EventKind =
+  | "first_seen"
+  | "relisted"
+  | "listed_after_sale"
+  | "new_listing"
+  | "price_cut"
+  | "price_raised"
+  | "price_shown"
+  | "price_blank"
+  | "status_changed"
+  | "sources_differ"
+  | "unchanged";
+
+/** The earlier listing that a relisting follows, as it was last seen. */
+export interface EarlierListing {
+  listing_id: number;
+  listing_number: string | null;
+  status: ListingStatus | string;
+  status_label: string;
+  last_seen_on: string;
+}
+
+export interface HistoryEvent {
+  kind: EventKind;
+  from_status: string | null;
+  from_status_label: string | null;
+  to_status: string | null;
+  to_status_label: string | null;
+  from_price: number | null;
+  to_price: number | null;
+  /** New price minus old. Null unless both are known. Negative is a cut. */
+  change_dollars: number | null;
+  /** To one decimal. Null unless both prices are known. */
+  change_percent: number | null;
+  earlier: EarlierListing | null;
+}
+
+/** The earlier sighting of the same listing that a sighting's events compare it with. */
+export interface ComparedWith {
+  observation_id: number;
+  observed_on: string;
+  source_name: string;
+}
+
 export interface Observation {
   id: number;
   listing_id: number;
@@ -370,6 +415,10 @@ export interface Observation {
   collection_method: string;
   created_at: string;
   created_by: string | null;
+  /** What this sighting shows happened. Empty only if the server sent none, which is shown as unknown. */
+  events: HistoryEvent[];
+  /** Null for a listing's first sighting. */
+  compared_with: ComparedWith | null;
 }
 
 export interface ListingMove {
@@ -417,11 +466,110 @@ export interface PropertyDetail {
   changes: PropertyChange[];
   /** The listings mapped to this property, the one seen most recently first. */
   listings: Listing[];
+  /**
+   * When the selected profile last opened this property, from before this visit. Sent only when a
+   * profile is selected and the property is read, not when it is changed.
+   */
+  last_viewed_at?: string | null;
+}
+
+// ---- alerts (ticket #16) ---------------------------------------------------------------------
+
+export interface AlertKind {
+  id: string;
+  label: string;
+  help: string;
+  /** False for a type that cannot be set for one property, such as a new property. */
+  per_property: boolean;
+}
+
+/** One sighting's alert: what it said when it was made. */
+export interface AlertEntry {
+  id: number;
+  kinds: string[];
+  kind_labels: string[];
+  /** The self-selected profile that made the change. Null for a file or a feed. */
+  caused_by: string | null;
+  created_at: string;
+  read_at: string | null;
+  dismissed_at: string | null;
+  /** The sighting as it looked when the alert was made. Null for a new property. */
+  observation: Observation | null;
+  /** True when the sighting was seen more than two weeks before now. */
+  stale: boolean;
+}
+
+/**
+ * What the alerts list shows: one alert, or with a daily summary every alert about one property on
+ * one Vancouver day.
+ */
+export interface AlertItem {
+  /** The newest entry's id. */
+  id: number;
+  /** Every entry's id, newest first. Reading or dismissing the item does this to all of them. */
+  ids: number[];
+  property_id: number;
+  address: string;
+  community_name: string;
+  archived: boolean;
+  /** The Vancouver day of the newest entry, as YYYY-MM-DD. */
+  day: string;
+  /** Every type any entry triggered, in the order they happened. */
+  kinds: string[];
+  kind_labels: string[];
+  created_at: string;
+  /** Null while any entry is unread. */
+  read_at: string | null;
+  /** Set only when every entry is dismissed. */
+  dismissed_at: string | null;
+  /** Newest first. One entry unless the profile asked for a daily summary. */
+  entries: AlertEntry[];
+}
+
+export type AlertFrequency = "each" | "daily";
+
+export interface AlertInbox {
+  /** Items neither read nor dismissed, as the profile sees them: a summary counts once. */
+  unread: number;
+  frequency: AlertFrequency;
+  /** Newest first. */
+  alerts: AlertItem[];
+}
+
+export type AlertMode = "default" | "custom" | "off";
+
+export interface AlertPropertySetting {
+  property_id: number;
+  address: string;
+  community_name: string;
+  mode: AlertMode;
+  /** What this profile gets for each per-property type, however the mode arrives at it. */
+  effective: Record<string, boolean>;
+}
+
+/** A region a new property can alert for. */
+export interface AlertRegion {
+  id: string;
+  name: string;
+  enabled: boolean;
+}
+
+export interface AlertSettings {
+  kinds: AlertKind[];
+  defaults: Record<string, boolean>;
+  frequency: AlertFrequency;
+  /** Where a new property has to be to alert. Used only while the new property type is on. */
+  regions: AlertRegion[];
+  properties: AlertPropertySetting[];
 }
 
 /** A property in a list, with what its most recently seen listing last looked like. */
 export interface PropertySummary extends Property {
   current_listing: CurrentListing | null;
+  /** When the selected profile last opened it. Null if it never has. */
+  last_viewed_at?: string | null;
+  /** How many things others recorded since then. */
+  unseen?: number;
 }
 
 export interface PropertyList {

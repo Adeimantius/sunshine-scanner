@@ -6,6 +6,7 @@ import { forgetProfile, rememberProfile, rememberedProfile } from "./profile";
 import { isPlainClick, propertyRouteFor, routeFor, useLocationPath } from "./router";
 import { applyTheme, parseTheme } from "./theme";
 import type { Profile, Session } from "./types";
+import { AlertsPage } from "./pages/AlertsPage";
 import { DataPage } from "./pages/DataPage";
 import { MarketPage } from "./pages/MarketPage";
 import { PropertyPage } from "./pages/PropertyPages";
@@ -25,6 +26,7 @@ function Signed({ session }: { session: Session }) {
   const [chosen, setChosen] = useState<string | null>(rememberedProfile());
   const [switching, setSwitching] = useState(false);
   const [path, navigate] = useLocationPath();
+  const [unread, setUnread] = useState(0);
 
   const profile = profiles.find((p) => p.id === chosen) ?? null;
 
@@ -55,6 +57,18 @@ function Signed({ session }: { session: Session }) {
     };
   }, [profileId]);
 
+  // The count beside the alerts link follows the profile, and is read again on every page change
+  // and whenever alerts are read, so it stays right without polling. If it cannot be read, the
+  // last count stays.
+  const refreshUnread = () => {
+    if (!profileId) return;
+    api.alertCount().then(
+      (r) => setUnread(r.unread),
+      () => {},
+    );
+  };
+  useEffect(refreshUnread, [profileId, path]);
+
   if (!profile || switching) {
     return (
       <ProfilePicker
@@ -74,10 +88,27 @@ function Signed({ session }: { session: Session }) {
   const propertyRoute = propertyRouteFor(path);
 
   return (
-    <Shell profile={profile} path={path} navigate={navigate} onSwitchProfile={() => setSwitching(true)}>
+    <Shell
+      profile={profile}
+      path={path}
+      navigate={navigate}
+      onSwitchProfile={() => setSwitching(true)}
+      unread={unread}
+    >
       {route?.path === "/" ? <MarketPage key={profile.id} profile={profile} navigate={navigate} /> : null}
       {route?.path === "/data" ? <DataPage profiles={profiles} navigate={navigate} /> : null}
-      {propertyRoute ? <PropertyPage route={propertyRoute} profiles={profiles} navigate={navigate} /> : null}
+      {route?.path === "/alerts" ? (
+        <AlertsPage key={profile.id} profiles={profiles} navigate={navigate} onChanged={refreshUnread} />
+      ) : null}
+      {propertyRoute ? (
+        <PropertyPage
+          route={propertyRoute}
+          profiles={profiles}
+          me={profile.id}
+          navigate={navigate}
+          onViewed={refreshUnread}
+        />
+      ) : null}
       {route?.path === "/settings" ? (
         <SettingsPage profile={profile} profiles={profiles} isLocal={session.is_local} onProfilesChanged={setProfiles} />
       ) : null}

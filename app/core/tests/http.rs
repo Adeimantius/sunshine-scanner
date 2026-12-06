@@ -1295,6 +1295,430 @@ fn seen_body(day: &str, status: &str, price: Option<i64>) -> Value {
 }
 
 #[tokio::test]
+async fn daily_summaries_and_regions_are_settings_of_one_profile() {
+    let h = Harness::new();
+    let r = h.router(ListenerKind::Lan);
+
+    let (s, settings) = as_profile(&r, "p2", get("/api/alerts/settings")).await;
+    assert_eq!(s, StatusCode::OK);
+    assert_eq!(settings["frequency"], "each");
+    let regions = settings["regions"].as_array().unwrap();
+    assert_eq!(regions.len(), 6);
+    assert!(regions.iter().all(|g| g["enabled"] == true));
+
+    // p2 turns Sechelt off and asks for one summary per property per day.
+    let (s, after) = as_profile(
+        &r,
+        "p2",
+        send(
+            Method::PUT,
+            "/api/alerts/settings/regions",
+            json!({ "rules": { "sechelt": false } }),
+        ),
+    )
+    .await;
+    assert_eq!(s, StatusCode::OK, "{after}");
+    let sechelt = after["regions"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|g| g["id"] == "sechelt")
+        .unwrap();
+    assert_eq!(sechelt["enabled"], false);
+    assert_eq!(sechelt["name"], "Sechelt, BC");
+    let (s, after) = as_profile(
+        &r,
+        "p2",
+        send(
+            Method::PUT,
+            "/api/alerts/settings/frequency",
+            json!({ "frequency": "daily" }),
+        ),
+    )
+    .await;
+    assert_eq!(s, StatusCode::OK, "{after}");
+    assert_eq!(after["frequency"], "daily");
+    let (_, p1) = as_profile(&r, "p1", get("/api/alerts/settings")).await;
+    assert_eq!(p1["frequency"], "each", "p1's own");
+    assert!(
+        p1["regions"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|g| g["enabled"] == true)
+    );
+
+    // p1 adds a property in Gibsons and one in Sechelt. p2 hears of the first only.
+    let id = add_property(&r, "p1").await["property"]["id"]
+        .as_i64()
+        .unwrap();
+    let mut wharf = property_body();
+    wharf["address"] = json!("2 Wharf Rd");
+    wharf["community"] = json!("sechelt");
+    wharf["pid"] = json!("008-724-807");
+    let (s, _) = as_profile(&r, "p1", send(Method::POST, "/api/properties", wharf)).await;
+    assert_eq!(s, StatusCode::OK);
+    let (_, inbox) = as_profile(&r, "p2", get("/api/alerts")).await;
+    assert_eq!(inbox["alerts"].as_array().unwrap().len(), 1);
+    assert_eq!(inbox["alerts"][0]["address"], "12 Test Road");
+    assert_eq!(inbox["frequency"], "daily");
+
+    // A listing and a price cut on that property are folded into the same day's summary.
+    let (_, added) = as_profile(
+        &r,
+        "p1",
+        send(
+            Method::POST,
+            &format!("/api/properties/{id}/listings"),
+            seen_body("2026-12-01", "active", Some(949_000)),
+        ),
+    )
+    .await;
+    let lid = added["listings"][0]["id"].as_i64().unwrap();
+    as_profile(
+        &r,
+        "p1",
+        send(
+            Method::POST,
+            &format!("/api/listings/{lid}/observations"),
+            json!({ "observed_on": "2026-12-05", "status": "active", "asking_price": 925_000, "source_name": "Zealty" }),
+        ),
+    )
+    .await;
+    let (_, inbox) = as_profile(&r, "p2", get("/api/alerts")).await;
+    assert_eq!(inbox["alerts"].as_array().unwrap().len(), 1, "one summary");
+    assert_eq!(inbox["unread"], 1);
+    let item = &inbox["alerts"][0];
+    assert_eq!(item["entries"].as_array().unwrap().len(), 3);
+    assert_eq!(
+        item["kind_labels"],
+        json!(["New property", "Listing added", "Price cut"])
+    );
+    let ids = item["ids"].clone();
+    let (_, n) = as_profile(&r, "p2", get("/api/alerts/unread")).await;
+    assert_eq!(n["unread"], 1);
+    // p1 asked for nothing, so p1 sees p2-made changes one by one. p1 made none here.
+    let (_, p1_inbox) = as_profile(&r, "p1", get("/api/alerts")).await;
+    assert_eq!(p1_inbox["alerts"].as_array().unwrap().len(), 0);
+
+    // The whole summary is read, then dismissed, in one request each.
+    let (s, read) = as_profile(
+        &r,
+        "p2",
+        send(Method::POST, "/api/alerts/read", json!({ "ids": ids })),
+    )
+    .await;
+    assert_eq!(s, StatusCode::OK, "{read}");
+    assert_eq!(read["unread"], 0);
+    let (s, gone) = as_profile(
+        &r,
+        "p2",
+        send(Method::POST, "/api/alerts/dismiss", json!({ "ids": ids })),
+    )
+    .await;
+    assert_eq!(s, StatusCode::OK, "{gone}");
+    assert_eq!(gone["alerts"].as_array().unwrap().len(), 0);
+    let (_, kept) = as_profile(&r, "p2", get("/api/alerts?dismissed=true")).await;
+    assert_eq!(kept["alerts"][0]["entries"].as_array().unwrap().len(), 3);
+
+    // Mistakes are answered in plain words. An alert that is not p2's is not found.
+    let (s, bad) = as_profile(
+        &r,
+        "p2",
+        send(Method::POST, "/api/alerts/read", json!({ "ids": [] })),
+    )
+    .await;
+    assert_eq!(s, StatusCode::BAD_REQUEST);
+    assert!(bad["error"].as_str().unwrap().contains("Choose"));
+    let (s, _) = as_profile(
+        &r,
+        "p2",
+        send(
+            Method::POST,
+            "/api/alerts/read",
+            json!({ "ids": [999_999] }),
+        ),
+    )
+    .await;
+    assert_eq!(s, StatusCode::NOT_FOUND);
+    let (s, bad) = as_profile(
+        &r,
+        "p2",
+        send(
+            Method::PUT,
+            "/api/alerts/settings/frequency",
+            json!({ "frequency": "hourly" }),
+        ),
+    )
+    .await;
+    assert_eq!(s, StatusCode::BAD_REQUEST);
+    assert!(bad["error"].as_str().unwrap().contains("daily summary"));
+    let (s, bad) = as_profile(
+        &r,
+        "p2",
+        send(
+            Method::PUT,
+            "/api/alerts/settings/regions",
+            json!({ "rules": { "atlantis": true } }),
+        ),
+    )
+    .await;
+    assert_eq!(s, StatusCode::BAD_REQUEST);
+    assert!(bad["error"].as_str().unwrap().contains("not a region"));
+
+    // These need the app's own origin like every other change.
+    for (method, path, body) in [
+        (
+            Method::PUT,
+            "/api/alerts/settings/frequency",
+            json!({ "frequency": "each" }),
+        ),
+        (
+            Method::PUT,
+            "/api/alerts/settings/regions",
+            json!({ "rules": { "sechelt": true } }),
+        ),
+        (Method::POST, "/api/alerts/read", json!({ "ids": [1] })),
+        (Method::POST, "/api/alerts/dismiss", json!({ "ids": [1] })),
+    ] {
+        let forged = send(method, path, body)
+            .header("x-profile", "p2")
+            .header("origin", "http://evil.example");
+        assert_eq!(call(&r, forged).await.0, StatusCode::FORBIDDEN, "{path}");
+    }
+}
+
+async fn as_profile(r: &Router, profile: &str, req: Req) -> (StatusCode, Value) {
+    let (status, _, body, _) = call(r, req.header("x-profile", profile)).await;
+    (status, body)
+}
+
+#[tokio::test]
+async fn alerts_queue_per_profile_and_last_viewed_says_what_changed_since() {
+    let h = Harness::new();
+    let r = h.router(ListenerKind::Lan);
+
+    // p1 adds a property. p2 is alerted, p1 is not, and the property is new to p2 only.
+    let id = add_property(&r, "p1").await["property"]["id"]
+        .as_i64()
+        .unwrap();
+    let (s, mine) = as_profile(&r, "p1", get("/api/alerts")).await;
+    assert_eq!(s, StatusCode::OK);
+    assert_eq!(mine["alerts"].as_array().unwrap().len(), 0);
+    let (_, theirs) = as_profile(&r, "p2", get("/api/alerts")).await;
+    assert_eq!(theirs["unread"], 1);
+    assert_eq!(theirs["alerts"][0]["kinds"][0], "new_property");
+    assert_eq!(theirs["alerts"][0]["address"], "12 Test Road");
+    assert_eq!(theirs["alerts"][0]["entries"][0]["caused_by"], "p1");
+    let (_, n) = as_profile(&r, "p2", get("/api/alerts/unread")).await;
+    assert_eq!(n["unread"], 1);
+
+    let (_, list) = as_profile(&r, "p1", get("/api/properties")).await;
+    assert!(
+        list["properties"][0]["last_viewed_at"].is_string(),
+        "p1 added it, so p1 has seen it"
+    );
+    assert_eq!(list["properties"][0]["unseen"], 0);
+    let (_, list) = as_profile(&r, "p2", get("/api/properties")).await;
+    assert!(
+        list["properties"][0]["last_viewed_at"].is_null(),
+        "never opened by p2"
+    );
+    let (_, _, bare, _) = call(&r, get("/api/properties")).await;
+    assert!(bare["properties"][0]["last_viewed_at"].is_null());
+
+    // p2 opens it: the page learns the date from before this visit, then the visit is recorded and
+    // the alert about this property is read.
+    let (_, page) = as_profile(&r, "p2", get(&format!("/api/properties/{id}"))).await;
+    assert!(page["last_viewed_at"].is_null());
+    let (s, viewed) = as_profile(
+        &r,
+        "p2",
+        send(
+            Method::POST,
+            &format!("/api/properties/{id}/viewed"),
+            json!({}),
+        ),
+    )
+    .await;
+    assert_eq!(s, StatusCode::OK, "{viewed}");
+    assert!(viewed["viewed_at"].is_string());
+    let (_, again) = as_profile(&r, "p2", get(&format!("/api/properties/{id}"))).await;
+    assert_eq!(again["last_viewed_at"], viewed["viewed_at"]);
+    let (_, p1_page) = as_profile(&r, "p1", get(&format!("/api/properties/{id}"))).await;
+    assert_ne!(
+        p1_page["last_viewed_at"], viewed["viewed_at"],
+        "p1's date is its own"
+    );
+    let (_, n) = as_profile(&r, "p2", get("/api/alerts/unread")).await;
+    assert_eq!(n["unread"], 0);
+
+    // p2 turns price cuts off for itself. p1 adds a listing and a price cut.
+    let (s, settings) = as_profile(
+        &r,
+        "p2",
+        send(
+            Method::PUT,
+            "/api/alerts/settings/defaults",
+            json!({ "rules": { "price_cut": false } }),
+        ),
+    )
+    .await;
+    assert_eq!(s, StatusCode::OK, "{settings}");
+    assert_eq!(settings["defaults"]["price_cut"], false);
+    let (_, p1_settings) = as_profile(&r, "p1", get("/api/alerts/settings")).await;
+    assert_eq!(
+        p1_settings["defaults"]["price_cut"], true,
+        "p2's choice is not p1's"
+    );
+    assert_eq!(p1_settings["properties"][0]["address"], "12 Test Road");
+    assert_eq!(p1_settings["properties"][0]["mode"], "default");
+
+    let (s, added) = as_profile(
+        &r,
+        "p1",
+        send(
+            Method::POST,
+            &format!("/api/properties/{id}/listings"),
+            seen_body("2026-12-01", "active", Some(949_000)),
+        ),
+    )
+    .await;
+    assert_eq!(s, StatusCode::OK, "{added}");
+    let lid = added["listings"][0]["id"].as_i64().unwrap();
+    let (s, _) = as_profile(
+        &r,
+        "p1",
+        send(
+            Method::POST,
+            &format!("/api/listings/{lid}/observations"),
+            json!({ "observed_on": "2026-12-05", "status": "active", "asking_price": 925_000, "source_name": "Zealty" }),
+        ),
+    )
+    .await;
+    assert_eq!(s, StatusCode::OK);
+
+    let (_, theirs) = as_profile(&r, "p2", get("/api/alerts")).await;
+    assert_eq!(
+        theirs["unread"], 1,
+        "the listing alerts, the price cut was switched off"
+    );
+    assert_eq!(theirs["alerts"][0]["kinds"][0], "listing_added");
+    assert_eq!(
+        theirs["alerts"][0]["entries"][0]["observation"]["asking_price"],
+        949_000
+    );
+    let (_, list) = as_profile(&r, "p2", get("/api/properties")).await;
+    assert_eq!(
+        list["properties"][0]["unseen"], 2,
+        "two sightings recorded by p1 since p2 looked"
+    );
+    let (_, list) = as_profile(&r, "p1", get("/api/properties")).await;
+    assert_eq!(
+        list["properties"][0]["unseen"], 0,
+        "p1's own entries are not news to p1"
+    );
+
+    // p2 mutes this one property, then reads and dismisses.
+    let (s, muted) = as_profile(
+        &r,
+        "p2",
+        send(
+            Method::PUT,
+            &format!("/api/alerts/settings/properties/{id}"),
+            json!({ "mode": "off" }),
+        ),
+    )
+    .await;
+    assert_eq!(s, StatusCode::OK, "{muted}");
+    assert_eq!(muted["properties"][0]["mode"], "off");
+    assert_eq!(muted["properties"][0]["effective"]["status_changed"], false);
+    let alert_id = theirs["alerts"][0]["id"].as_i64().unwrap();
+    let (s, after) = as_profile(
+        &r,
+        "p2",
+        send(
+            Method::POST,
+            &format!("/api/alerts/{alert_id}/read"),
+            json!({}),
+        ),
+    )
+    .await;
+    assert_eq!(s, StatusCode::OK);
+    assert_eq!(after["unread"], 0);
+    let (s, after) = as_profile(
+        &r,
+        "p2",
+        send(
+            Method::POST,
+            &format!("/api/alerts/{alert_id}/dismiss"),
+            json!({}),
+        ),
+    )
+    .await;
+    assert_eq!(s, StatusCode::OK);
+    // Only the dismissed one leaves the inbox. The earlier one was read, which keeps it listed.
+    assert_eq!(after["alerts"].as_array().unwrap().len(), 1);
+    assert_eq!(after["alerts"][0]["kinds"][0], "new_property");
+    let (_, kept) = as_profile(&r, "p2", get("/api/alerts?dismissed=true")).await;
+    assert_eq!(
+        kept["alerts"].as_array().unwrap().len(),
+        2,
+        "dismissed alerts are kept"
+    );
+
+    // One profile cannot read or dismiss the other's alerts.
+    let (s, _) = as_profile(
+        &r,
+        "p1",
+        send(
+            Method::POST,
+            &format!("/api/alerts/{alert_id}/dismiss"),
+            json!({}),
+        ),
+    )
+    .await;
+    assert_eq!(s, StatusCode::NOT_FOUND);
+
+    // Bad requests are refused in plain words, and a missing profile is refused.
+    let (s, bad) = as_profile(
+        &r,
+        "p1",
+        send(
+            Method::PUT,
+            "/api/alerts/settings/defaults",
+            json!({ "rules": { "nope": true } }),
+        ),
+    )
+    .await;
+    assert_eq!(s, StatusCode::BAD_REQUEST);
+    assert!(bad["error"].as_str().unwrap().contains("not a kind"));
+    let (s, _, _, _) = call(&r, get("/api/alerts")).await;
+    assert_eq!(s, StatusCode::BAD_REQUEST);
+    let (s, _) = as_profile(
+        &r,
+        "p1",
+        send(Method::POST, "/api/properties/9999/viewed", json!({})),
+    )
+    .await;
+    assert_eq!(s, StatusCode::NOT_FOUND);
+
+    // Changing settings needs the app's own origin, like every other change.
+    let (s, _, _, _) = call(
+        &r,
+        send(
+            Method::PUT,
+            "/api/alerts/settings/defaults",
+            json!({ "rules": { "price_cut": true } }),
+        )
+        .header("x-profile", "p1")
+        .header("origin", "http://evil.example"),
+    )
+    .await;
+    assert_eq!(s, StatusCode::FORBIDDEN);
+}
+
+#[tokio::test]
 async fn a_listing_is_mapped_to_a_property_seen_again_and_moved_if_it_was_mapped_wrongly() {
     let h = Harness::new();
     let r = h.router(ListenerKind::Lan);
@@ -1369,6 +1793,18 @@ async fn a_listing_is_mapped_to_a_property_seen_again_and_moved_if_it_was_mapped
     assert_eq!(l["observations"].as_array().unwrap().len(), 2);
     assert_eq!(l["current"]["asking_price"], 925_000);
     assert_eq!(l["current"]["created_by"], "p2");
+
+    // The history says what each sighting shows, and which earlier sighting it is compared with.
+    let newest = &l["observations"][0];
+    assert_eq!(newest["events"][0]["kind"], "price_cut");
+    assert_eq!(newest["events"][0]["change_dollars"], -24_000);
+    assert_eq!(newest["events"][0]["change_percent"], -2.5);
+    assert_eq!(newest["compared_with"]["observed_on"], "2026-12-05");
+    assert_eq!(newest["compared_with"]["source_name"], "Zealty");
+    let oldest = &l["observations"][1];
+    assert_eq!(oldest["events"][0]["kind"], "first_seen");
+    assert!(oldest["compared_with"].is_null());
+    assert_eq!(l["current"]["events"][0]["kind"], "price_cut");
 
     // It was mapped to the wrong house. Moving it keeps what was seen and records the move.
     let mv = send(

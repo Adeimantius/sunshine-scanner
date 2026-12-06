@@ -1,6 +1,7 @@
 import type { ComponentChildren, RefObject } from "preact";
 import { useEffect, useRef } from "preact/hooks";
 import type { Loaded } from "./hooks";
+import { unreadLabel } from "./alerts";
 import { ROUTES, isPlainClick } from "./router";
 import type { Profile } from "./types";
 
@@ -140,6 +141,12 @@ const ROUTE_ICONS: Record<string, ComponentChildren> = {
       <path d="M10 20v-6h4v6" />
     </Icon>
   ),
+  "/alerts": (
+    <Icon>
+      <path d="M6 17V11a6 6 0 0 1 12 0v6l1.5 2h-15z" />
+      <path d="M10 21h4" />
+    </Icon>
+  ),
   "/data": (
     <Icon>
       <path d="M4 4v16h16" />
@@ -155,7 +162,17 @@ const ROUTE_ICONS: Record<string, ComponentChildren> = {
   ),
 };
 
-export function Nav({ path, navigate }: { path: string; navigate: (to: string) => void }) {
+export function Nav({
+  path,
+  navigate,
+  unread = 0,
+}: {
+  path: string;
+  navigate: (to: string) => void;
+  /** Alerts this profile has not read. Shown beside the alerts link. */
+  unread?: number;
+}) {
+  const badge = unreadLabel(unread);
   return (
     <nav class="nav" aria-label="Main">
       <ul>
@@ -172,7 +189,15 @@ export function Nav({ path, navigate }: { path: string; navigate: (to: string) =
               }}
             >
               {ROUTE_ICONS[route.path] ?? null}
-              <span class="visually-hidden">{route.label}</span>
+              <span class="visually-hidden">
+                {route.label}
+                {route.path === "/alerts" && badge ? `, ${unread} unread` : ""}
+              </span>
+              {route.path === "/alerts" && badge ? (
+                <span class="nav-badge" aria-hidden="true">
+                  {badge}
+                </span>
+              ) : null}
             </a>
           </li>
         ))}
@@ -186,12 +211,14 @@ export function Shell({
   path,
   navigate,
   onSwitchProfile,
+  unread,
   children,
 }: {
   profile: Profile;
   path: string;
   navigate: (to: string) => void;
   onSwitchProfile: () => void;
+  unread?: number;
   children: ComponentChildren;
 }) {
   const mainRef = useRef<HTMLElement>(null);
@@ -227,7 +254,7 @@ export function Shell({
           <Logo size={28} />
           <span class="visually-hidden">Sunshine Scanner, home</span>
         </a>
-        <Nav path={path} navigate={navigate} />
+        <Nav path={path} navigate={navigate} unread={unread} />
         <div class="rail-user">
           <span class="visually-hidden">Using this device as</span>
           <span class="rail-user-name">{profile.name}</span>

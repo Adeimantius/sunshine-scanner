@@ -3,7 +3,8 @@ import { api } from "../api";
 import { AppLink, Async } from "../components";
 import { Icon, Stat, StatusPill } from "../icons";
 import { useLoad } from "../hooks";
-import { formatDay, formatPrice, summaryParts } from "../property";
+import { newMark } from "../alerts";
+import { formatDate, formatDay, formatPrice, summaryParts } from "../property";
 import { NEW_PROPERTY_PATH, propertyPath } from "../router";
 
 /**
@@ -33,6 +34,7 @@ export function TrackedProperties({ navigate }: { navigate: (to: string) => void
                   {shown.map((p) => {
                     const parts = summaryParts(p);
                     const l = p.current_listing;
+                    const mark = newMark(p);
                     return (
                       <li key={p.id}>
                         <p class="name">
@@ -40,9 +42,13 @@ export function TrackedProperties({ navigate }: { navigate: (to: string) => void
                             {p.address}
                           </AppLink>
                           {l ? <StatusPill status={l.status} label={l.status_label} /> : null}
+                          {mark ? <span class="tag is-new">{mark}</span> : null}
                           {p.archived_at ? <span class="tag">Archived</span> : null}
                         </p>
-                        <p class="meta">{p.community_name}</p>
+                        <p class="meta">
+                          {p.community_name}
+                          {p.last_viewed_at ? ` \u00b7 Viewed ${formatDate(p.last_viewed_at)}` : ""}
+                        </p>
                         {parts.length > 0 || l ? (
                           <p class="stats">
                             {parts.map((s) => (

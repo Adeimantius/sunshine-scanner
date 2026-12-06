@@ -1,7 +1,16 @@
 import { render } from "preact-render-to-string";
 import { describe, expect, it } from "vitest";
 import { PropertyView } from "./pages/PropertyPages";
-import type { Listing, Observation, Profile, Property, PropertyChange, PropertyDetail, PropertyNote } from "./types";
+import type {
+  HistoryEvent,
+  Listing,
+  Observation,
+  Profile,
+  Property,
+  PropertyChange,
+  PropertyDetail,
+  PropertyNote,
+} from "./types";
 
 const profiles: Profile[] = [
   { id: "p1", name: "Alex" },
@@ -58,6 +67,19 @@ const created: PropertyChange = {
   reason: "",
 };
 
+const noEvent: HistoryEvent = {
+  kind: "unchanged",
+  from_status: null,
+  from_status_label: null,
+  to_status: null,
+  to_status_label: null,
+  from_price: null,
+  to_price: null,
+  change_dollars: null,
+  change_percent: null,
+  earlier: null,
+};
+
 const observation = (over: Partial<Observation> = {}): Observation => ({
   id: 1,
   listing_id: 1,
@@ -71,6 +93,8 @@ const observation = (over: Partial<Observation> = {}): Observation => ({
   collection_method: "manual",
   created_at: "2026-12-06T17:00:00Z",
   created_by: "p2",
+  events: [{ ...noEvent, kind: "first_seen" }],
+  compared_with: null,
   ...over,
 });
 
@@ -252,7 +276,22 @@ describe("the property and its listings are kept apart", () => {
 
   it("shows a listing as a record mapped to this property, with a status pill and its sightings", () => {
     const older = observation({ id: 1, observed_on: "2026-12-01", asking_price: 975000 });
-    const newer = observation({ id: 2, observed_on: "2026-12-05", asking_price: 949000 });
+    const newer = observation({
+      id: 2,
+      observed_on: "2026-12-05",
+      asking_price: 949000,
+      compared_with: { observation_id: 1, observed_on: "2026-12-01", source_name: "Zealty" },
+      events: [
+        {
+          ...noEvent,
+          kind: "price_cut",
+          from_price: 975000,
+          to_price: 949000,
+          change_dollars: -26000,
+          change_percent: -2.7,
+        },
+      ],
+    });
     const html = view({ listings: [listing({ observations: [newer, older], current: newer })] });
     const t = text(html);
     expect(t).toContain("R3164590");
@@ -261,8 +300,40 @@ describe("the property and its listings are kept apart", () => {
     expect(t).toContain("Seen Dec 5, 2026 \u00b7 Zealty");
     expect(t).toContain("Active \u00b7 $975,000");
     expect(t).toContain("$975,000 \u2192 $949,000 (\u22122.7%)");
+    expect(t).toContain("Since Dec 1, 2026");
     expect(html).toContain("tone-down");
     expect(t).toContain("Sam \u00b7 Dec 6, 2026");
+  });
+
+  it("shows a relisting on the new listing, with the listing it follows and its price move", () => {
+    const old = observation({ id: 1, listing_id: 1, observed_on: "2026-09-01", status: "expired", status_label: "Expired" });
+    const again = observation({
+      id: 2,
+      listing_id: 2,
+      observed_on: "2026-12-06",
+      asking_price: 949000,
+      events: [
+        {
+          ...noEvent,
+          kind: "relisted",
+          from_price: 1000000,
+          to_price: 949000,
+          change_dollars: -51000,
+          change_percent: -5.1,
+          earlier: { listing_id: 1, listing_number: "R1", status: "expired", status_label: "Expired", last_seen_on: "2026-09-01" },
+        },
+      ],
+    });
+    const t = text(
+      view({
+        listings: [
+          listing({ id: 2, listing_number: "R2", observations: [again], current: again }),
+          listing({ id: 1, listing_number: "R1", observations: [old], current: old }),
+        ],
+      }),
+    );
+    expect(t).toContain("Relisted \u00b7 $1,000,000 \u2192 $949,000 (\u22125.1%)");
+    expect(t).toContain("After R1 expired Sep 1, 2026");
   });
 
   it("colours the status by kind, always with the word", () => {

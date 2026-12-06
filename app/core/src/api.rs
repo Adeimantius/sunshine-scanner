@@ -12,6 +12,7 @@ use serde::Deserialize;
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
 
+use crate::alerts;
 use crate::error::Error;
 use crate::guard;
 use crate::listings::{self, NewListing, ObservationInput};
@@ -21,6 +22,7 @@ use crate::scheduler;
 use crate::settings::{self, ServerSettingsInput};
 use crate::sources;
 use crate::state::{AppState, Listener, ListenerKind};
+use crate::viewed;
 
 /// Header carrying the profile chosen in the interface. It is not proof of who is acting.
 pub const PROFILE_HEADER: &str = "x-profile";
@@ -83,12 +85,28 @@ pub fn router(state: Arc<AppState>, listener: Listener) -> Router {
             "/api/properties/{id}",
             get(get_property).put(update_property),
         )
+        .route("/api/properties/{id}/viewed", post(mark_property_viewed))
         .route("/api/properties/{id}/archive", post(archive_property))
         .route("/api/properties/{id}/restore", post(restore_property))
         .route("/api/properties/{id}/notes", post(add_property_note))
         .route("/api/properties/{id}/listings", post(add_listing))
         .route("/api/listings/{id}/observations", post(add_observation))
         .route("/api/listings/{id}/move", post(move_listing))
+        .route("/api/alerts", get(get_alerts))
+        .route("/api/alerts/unread", get(alerts_unread))
+        .route("/api/alerts/read-all", post(read_all_alerts))
+        .route("/api/alerts/read", post(read_alerts))
+        .route("/api/alerts/dismiss", post(dismiss_alerts))
+        .route("/api/alerts/settings", get(get_alert_settings))
+        .route("/api/alerts/settings/defaults", put(put_alert_defaults))
+        .route("/api/alerts/settings/frequency", put(put_alert_frequency))
+        .route("/api/alerts/settings/regions", put(put_alert_regions))
+        .route(
+            "/api/alerts/settings/properties/{id}",
+            put(put_alert_property),
+        )
+        .route("/api/alerts/{id}/read", post(read_alert))
+        .route("/api/alerts/{id}/dismiss", post(dismiss_alert))
         .route(
             "/api/{*rest}",
             get(api_not_found)
@@ -402,8 +420,14 @@ struct PropertyListQuery {
 
 async fn list_properties(
     State(state): State<Arc<AppState>>,
+    headers: HeaderMap,
     Query(q): Query<PropertyListQuery>,
 ) -> ApiResult {
+    // What this profile has and has not seen. Without a profile there is nothing to say.
+    let mut views = match selected_profile(&state, &headers)? {
+        Some(profile) => Some(viewed::states(&state.db, &profile)?),
+        None => None,
+    };
     let communities: Vec<Value> = market::COMMUNITIES
         .iter()
         .map(|c| json!({ "id": c.id, "name": c.name }))
@@ -414,8 +438,11 @@ async fn list_properties(
         .into_iter()
         .map(|p| {
             let listing = current.remove(&p.id);
+            let seen = views.as_mut().and_then(|m| m.remove(&p.id));
             let mut v = json!(p);
             v["current_listing"] = json!(listing);
+            v["last_viewed_at"] = json!(seen.as_ref().and_then(|s| s.last_viewed_at.clone()));
+            v["unseen"] = json!(seen.map(|s| s.unseen).unwrap_or(0));
             v
         })
         .collect();
@@ -426,11 +453,169 @@ async fn list_properties(
     })))
 }
 
-async fn get_property(State(state): State<Arc<AppState>>, Path(id): Path<String>) -> ApiResult {
-    Ok(Json(json!(properties::detail(
+async fn get_property(
+    State(state): State<Arc<AppState>>,
+    headers: HeaderMap,
+    Path(id): Path<String>,
+) -> ApiResult {
+    let id = property_id(&id)?;
+    let detail = properties::detail(&state.db, id)?;
+    let mut v = json!(detail);
+    // When this profile last opened it, from before this visit. Opening it is recorded by a
+    // separate request, so a page that reads this can still say what changed since.
+    if let Some(profile) = selected_profile(&state, &headers)? {
+        v["last_viewed_at"] = json!(viewed::last_viewed_at(&state.db, &profile, id)?);
+    }
+    Ok(Json(v))
+}
+
+/// Records that the selected profile has now opened a property, and reads its alerts about it.
+async fn mark_property_viewed(
+    State(state): State<Arc<AppState>>,
+    Path(id): Path<String>,
+    headers: HeaderMap,
+) -> ApiResult {
+    let profile = require_profile(&state, &headers)?;
+    let at = viewed::mark(&state.db, &profile, property_id(&id)?)?;
+    Ok(Json(json!({ "viewed_at": at })))
+}
+
+#[derive(Deserialize)]
+struct InboxQuery {
+    dismissed: Option<bool>,
+}
+
+async fn get_alerts(
+    State(state): State<Arc<AppState>>,
+    headers: HeaderMap,
+    Query(q): Query<InboxQuery>,
+) -> ApiResult {
+    let profile = require_profile(&state, &headers)?;
+    Ok(Json(json!(alerts::inbox(
         &state.db,
-        property_id(&id)?
+        &profile,
+        q.dismissed.unwrap_or(false)
     )?)))
+}
+
+async fn alerts_unread(State(state): State<Arc<AppState>>, headers: HeaderMap) -> ApiResult {
+    let profile = require_profile(&state, &headers)?;
+    Ok(Json(
+        json!({ "unread": alerts::unread_count(&state.db, &profile)? }),
+    ))
+}
+
+async fn read_all_alerts(State(state): State<Arc<AppState>>, headers: HeaderMap) -> ApiResult {
+    let profile = require_profile(&state, &headers)?;
+    alerts::mark_all_read(&state.db, &profile)?;
+    Ok(Json(json!(alerts::inbox(&state.db, &profile, false)?)))
+}
+
+fn alert_id(raw: &str) -> Result<i64, ApiError> {
+    raw.parse::<i64>()
+        .ok()
+        .filter(|id| *id > 0)
+        .ok_or_else(|| Error::NotFound("There is no alert with that number.".into()).into())
+}
+
+async fn read_alert(
+    State(state): State<Arc<AppState>>,
+    Path(id): Path<String>,
+    headers: HeaderMap,
+) -> ApiResult {
+    let profile = require_profile(&state, &headers)?;
+    alerts::mark_read(&state.db, &profile, alert_id(&id)?)?;
+    Ok(Json(json!(alerts::inbox(&state.db, &profile, false)?)))
+}
+
+async fn dismiss_alert(
+    State(state): State<Arc<AppState>>,
+    Path(id): Path<String>,
+    headers: HeaderMap,
+) -> ApiResult {
+    let profile = require_profile(&state, &headers)?;
+    alerts::dismiss(&state.db, &profile, alert_id(&id)?)?;
+    Ok(Json(json!(alerts::inbox(&state.db, &profile, false)?)))
+}
+
+#[derive(Deserialize)]
+struct IdsBody {
+    #[serde(default)]
+    ids: Vec<i64>,
+}
+
+/// Reads several alerts at once, as when a daily summary is read.
+async fn read_alerts(
+    State(state): State<Arc<AppState>>,
+    headers: HeaderMap,
+    Json(body): Json<Value>,
+) -> ApiResult {
+    let profile = require_profile(&state, &headers)?;
+    let body: IdsBody = from_body(body)?;
+    alerts::mark_read_many(&state.db, &profile, &body.ids)?;
+    Ok(Json(json!(alerts::inbox(&state.db, &profile, false)?)))
+}
+
+/// Dismisses several alerts at once, as when a daily summary is dismissed.
+async fn dismiss_alerts(
+    State(state): State<Arc<AppState>>,
+    headers: HeaderMap,
+    Json(body): Json<Value>,
+) -> ApiResult {
+    let profile = require_profile(&state, &headers)?;
+    let body: IdsBody = from_body(body)?;
+    alerts::dismiss_many(&state.db, &profile, &body.ids)?;
+    Ok(Json(json!(alerts::inbox(&state.db, &profile, false)?)))
+}
+
+async fn put_alert_frequency(
+    State(state): State<Arc<AppState>>,
+    headers: HeaderMap,
+    Json(body): Json<Value>,
+) -> ApiResult {
+    let profile = require_profile(&state, &headers)?;
+    let input: alerts::FrequencyInput = from_body(body)?;
+    alerts::set_frequency(&state.db, &profile, &input)?;
+    Ok(Json(json!(alerts::settings(&state.db, &profile)?)))
+}
+
+async fn put_alert_regions(
+    State(state): State<Arc<AppState>>,
+    headers: HeaderMap,
+    Json(body): Json<Value>,
+) -> ApiResult {
+    let profile = require_profile(&state, &headers)?;
+    let input: alerts::RegionsInput = from_body(body)?;
+    alerts::set_regions(&state.db, &profile, &input)?;
+    Ok(Json(json!(alerts::settings(&state.db, &profile)?)))
+}
+
+async fn get_alert_settings(State(state): State<Arc<AppState>>, headers: HeaderMap) -> ApiResult {
+    let profile = require_profile(&state, &headers)?;
+    Ok(Json(json!(alerts::settings(&state.db, &profile)?)))
+}
+
+async fn put_alert_defaults(
+    State(state): State<Arc<AppState>>,
+    headers: HeaderMap,
+    Json(body): Json<Value>,
+) -> ApiResult {
+    let profile = require_profile(&state, &headers)?;
+    let input: alerts::DefaultsInput = from_body(body)?;
+    alerts::set_defaults(&state.db, &profile, &input)?;
+    Ok(Json(json!(alerts::settings(&state.db, &profile)?)))
+}
+
+async fn put_alert_property(
+    State(state): State<Arc<AppState>>,
+    Path(id): Path<String>,
+    headers: HeaderMap,
+    Json(body): Json<Value>,
+) -> ApiResult {
+    let profile = require_profile(&state, &headers)?;
+    let input: alerts::PropertyRulesInput = from_body(body)?;
+    alerts::set_property(&state.db, &profile, property_id(&id)?, &input)?;
+    Ok(Json(json!(alerts::settings(&state.db, &profile)?)))
 }
 
 async fn create_property(

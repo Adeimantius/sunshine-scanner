@@ -23,7 +23,7 @@ import {
   whoEntered,
 } from "./property";
 import { NEW_PROPERTY_PATH, propertyPath, propertyRouteFor } from "./router";
-import type { Observation, Profile, Property, PropertyChange } from "./types";
+import type { EventKind, HistoryEvent, Observation, Profile, Property, PropertyChange } from "./types";
 
 const NOW = new Date(2026, 11, 6, 9, 0, 0);
 
@@ -76,9 +76,29 @@ function seen(over: Partial<Observation> = {}): Observation {
     collection_method: "manual",
     created_at: "2026-12-06T17:00:00Z",
     created_by: "p1",
+    events: [],
+    compared_with: null,
     ...over,
   };
 }
+
+function event(kind: EventKind, over: Partial<HistoryEvent> = {}): HistoryEvent {
+  return {
+    kind,
+    from_status: null,
+    from_status_label: null,
+    to_status: null,
+    to_status_label: null,
+    from_price: null,
+    to_price: null,
+    change_dollars: null,
+    change_percent: null,
+    earlier: null,
+    ...over,
+  };
+}
+
+const since = (day: string, source = "Zealty") => ({ observation_id: 1, observed_on: day, source_name: source });
 
 function problemsOf(result: { problems: { field: string; message: string }[] } | object): Record<string, string> {
   if (!("problems" in result)) throw new Error("expected problems");
@@ -365,26 +385,162 @@ describe("what was seen on a listing", () => {
     expect(listingNumberOf("R".repeat(21))).toHaveProperty("problem");
   });
 
-  it("words each sighting against the one before it, with a tone for the arrow and colour", () => {
-    const first = seen({ id: 1, observed_on: "2026-12-01", asking_price: 949000 });
-    const lower = seen({ id: 2, observed_on: "2026-12-05", asking_price: 925000 });
-    const same = seen({ id: 3, observed_on: "2026-12-06", asking_price: 925000 });
-    const pending = seen({ id: 4, status: "pending", status_label: "Pending", asking_price: 925000 });
-    const both = seen({ id: 5, status: "withdrawn", status_label: "Withdrawn", asking_price: null });
+  it("words a sighting from the events the server worked out, with a tone for the arrow and colour", () => {
+    const first = seen({ events: [event("first_seen")] });
+    expect(describeObservation(first)).toEqual({ text: "Active \u00b7 $949,000", tone: "first", detail: null });
+    expect(describeObservation(seen({ asking_price: null, events: [event("first_seen")] })).text).toBe("Active");
 
-    expect(describeObservation(first, null)).toEqual({ text: "Active \u00b7 $949,000", tone: "first" });
-    expect(describeObservation(lower, first)).toEqual({ text: "$949,000 \u2192 $925,000 (\u22122.5%)", tone: "down" });
-    expect(describeObservation(same, lower)).toEqual({ text: "No change", tone: "same" });
-    expect(describeObservation(pending, same)).toEqual({ text: "Active \u2192 Pending", tone: "status" });
-    expect(describeObservation(both, pending)).toEqual({
+    const cut = seen({
+      compared_with: since("2026-12-01"),
+      events: [event("price_cut", { from_price: 949000, to_price: 925000, change_dollars: -24000, change_percent: -2.5 })],
+    });
+    expect(describeObservation(cut)).toEqual({
+      text: "$949,000 \u2192 $925,000 (\u22122.5%)",
+      tone: "down",
+      detail: "Since Dec 1, 2026",
+    });
+
+    const rise = seen({
+      compared_with: since("2026-12-05"),
+      events: [event("price_raised", { from_price: 925000, to_price: 975000, change_dollars: 50000, change_percent: 5.4 })],
+    });
+    expect(describeObservation(rise)).toMatchObject({ text: "$925,000 \u2192 $975,000 (+5.4%)", tone: "up" });
+
+    const same = seen({ compared_with: since("2026-12-01"), events: [event("unchanged")] });
+    expect(describeObservation(same)).toEqual({ text: "No change", tone: "same", detail: null });
+
+    const pending = seen({
+      compared_with: since("2026-12-01"),
+      events: [event("status_changed", { from_status_label: "Active", to_status_label: "Pending" })],
+    });
+    expect(describeObservation(pending)).toMatchObject({ text: "Active \u2192 Pending", tone: "status" });
+  });
+
+  it("words a status and a price that changed together, and lets a price cut set the colour", () => {
+    const both = seen({
+      compared_with: since("2026-12-01"),
+      events: [
+        event("status_changed", { from_status_label: "Pending", to_status_label: "Withdrawn" }),
+        event("price_blank", { from_price: 925000 }),
+      ],
+    });
+    expect(describeObservation(both)).toMatchObject({
       text: "Pending \u2192 Withdrawn \u00b7 $925,000 \u2192 \u2014",
       tone: "status",
     });
-    expect(describeObservation(seen({ asking_price: 975000 }), lower)).toEqual({
-      text: "$925,000 \u2192 $975,000 (+5.4%)",
-      tone: "up",
+    const cutAndPending = seen({
+      compared_with: since("2026-12-01"),
+      events: [
+        event("status_changed", { from_status_label: "Active", to_status_label: "Pending" }),
+        event("price_cut", { from_price: 949000, to_price: 925000, change_dollars: -24000, change_percent: -2.5 }),
+      ],
     });
-    expect(describeObservation(seen({ asking_price: null }), null).text).toBe("Active");
+    expect(describeObservation(cutAndPending).tone).toBe("down");
+  });
+
+  it("shows a price that appeared or went blank with no direction, amount or percentage", () => {
+    const shown = seen({ compared_with: since("2026-12-01"), events: [event("price_shown", { to_price: 925000 })] });
+    const blank = seen({ compared_with: since("2026-12-01"), events: [event("price_blank", { from_price: 925000 })] });
+    expect(describeObservation(shown)).toMatchObject({ text: "\u2014 \u2192 $925,000", tone: "status" });
+    expect(describeObservation(blank)).toMatchObject({ text: "$925,000 \u2192 \u2014", tone: "status" });
+    for (const o of [shown, blank]) expect(describeObservation(o).text).not.toMatch(/%|\+|\u2212/);
+  });
+
+  it("says when a change is known only to be since an earlier day, and names a different source", () => {
+    const events = [event("price_cut", { from_price: 949000, to_price: 925000, change_dollars: -24000, change_percent: -2.5 })];
+    expect(describeObservation(seen({ compared_with: since("2026-12-01", "zealty"), events })).detail).toBe("Since Dec 1, 2026");
+    expect(describeObservation(seen({ source_name: "REW", compared_with: since("2026-12-01"), events })).detail).toBe(
+      "Since Dec 1, 2026 \u00b7 Zealty",
+    );
+  });
+
+  it("tells a relisting from a price change, and says which listing it follows", () => {
+    const relisted = seen({
+      events: [
+        event("relisted", {
+          from_price: 1000000,
+          to_price: 949000,
+          change_dollars: -51000,
+          change_percent: -5.1,
+          earlier: { listing_id: 1, listing_number: "R1", status: "expired", status_label: "Expired", last_seen_on: "2026-09-01" },
+        }),
+      ],
+    });
+    expect(describeObservation(relisted)).toEqual({
+      text: "Relisted \u00b7 $1,000,000 \u2192 $949,000 (\u22125.1%)",
+      tone: "relist",
+      detail: "After R1 expired Sep 1, 2026",
+    });
+
+    const sameAgain = seen({
+      events: [
+        event("relisted", {
+          from_price: 949000,
+          to_price: 949000,
+          change_dollars: 0,
+          change_percent: 0,
+          earlier: { listing_id: 1, listing_number: null, status: "withdrawn", status_label: "Withdrawn", last_seen_on: "2026-09-01" },
+        }),
+      ],
+    });
+    expect(describeObservation(sameAgain)).toMatchObject({
+      text: "Relisted \u00b7 Same price $949,000",
+      detail: "After the earlier listing withdrawn Sep 1, 2026",
+    });
+  });
+
+  it("shows a relisting with an unknown price with no amount, and a listing after a sale with no price move", () => {
+    const earlier = { listing_id: 1, listing_number: "R1", status: "expired", status_label: "Expired", last_seen_on: "2026-09-01" };
+    const unknown = seen({ events: [event("relisted", { to_price: 949000, earlier })] });
+    expect(describeObservation(unknown).text).toBe("Relisted \u00b7 \u2014 \u2192 $949,000");
+    expect(describeObservation(seen({ events: [event("relisted", { earlier })] })).text).toBe("Relisted");
+
+    const afterSale = seen({
+      events: [event("listed_after_sale", { earlier: { ...earlier, status: "sold", status_label: "Sold" } })],
+    });
+    expect(describeObservation(afterSale)).toEqual({
+      text: "Listed after sale",
+      tone: "relist",
+      detail: "After R1 sold Sep 1, 2026",
+    });
+  });
+
+  it("does not call a second listing a relisting when the first was last seen live", () => {
+    const live = seen({
+      events: [
+        event("new_listing", {
+          from_price: 1000000,
+          to_price: 1000000,
+          change_dollars: 0,
+          earlier: { listing_id: 1, listing_number: "R1", status: "active", status_label: "Active", last_seen_on: "2026-11-01" },
+        }),
+      ],
+    });
+    const said = describeObservation(live);
+    expect(said.text).toBe("New listing \u00b7 Same price $1,000,000");
+    expect(said.text).not.toMatch(/relist/i);
+    expect(said.detail).toBe("R1 last seen active Nov 1, 2026");
+  });
+
+  it("shows two sources that disagree on one day as a difference, not a price change", () => {
+    const differ = seen({
+      source_name: "REW",
+      compared_with: since("2026-12-05", "Zealty"),
+      events: [event("sources_differ", { from_price: 949000, to_price: 925000 })],
+    });
+    const said = describeObservation(differ);
+    expect(said).toEqual({ text: "Differs from Zealty \u00b7 $925,000 vs $949,000", tone: "differ", detail: null });
+    expect(said.text).not.toMatch(/%/);
+  });
+
+  it("shows a sighting the server sent no events for as seen, never as a change", () => {
+    expect(describeObservation(seen({ events: [] }))).toEqual({
+      text: "Active \u00b7 $949,000",
+      tone: "first",
+      detail: null,
+    });
+    const odd = seen({ events: [event("from_the_future" as EventKind)] });
+    expect(describeObservation(odd).text).toBe("Active \u00b7 $949,000");
   });
 });
 

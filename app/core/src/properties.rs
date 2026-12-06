@@ -26,10 +26,12 @@ use chrono::{Datelike, Duration, NaiveDate, Utc};
 use rusqlite::{Connection, OptionalExtension, Row, params};
 use serde::{Deserialize, Serialize};
 
+use crate::alerts;
 use crate::db::Db;
 use crate::error::{Error, Result};
 use crate::listings::{self, ListingView, NewListing};
 use crate::market;
+use crate::viewed;
 
 pub const MAX_ADDRESS_CHARS: usize = 120;
 pub const MAX_NOTE_CHARS: usize = 1000;
@@ -841,6 +843,11 @@ pub fn create(
         for listing in &new_listings {
             listings::insert_in(&tx, id, listing, actor, method, &at)?;
         }
+        // The profile that added it has seen it. The other profile is told it is new.
+        if let Some(profile) = actor {
+            viewed::record_in(&tx, profile, id, &at)?;
+        }
+        alerts::notify_new_property(&tx, id, actor, &at)?;
         audit(
             &tx,
             &at,

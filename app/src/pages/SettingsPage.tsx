@@ -6,6 +6,7 @@ import { useLoad, usePageTitle } from "../hooks";
 import { isIpAddress, isPrivateOrLocal } from "../net";
 import { THEME_CHOICES, type ThemeChoice, applyTheme, parseTheme, storedTheme, withTheme } from "../theme";
 import type { Profile, ServerView } from "../types";
+import { AlertSettingsSection } from "./AlertSettings";
 import { SourcesSection } from "./SourcesSection";
 
 interface Props {
@@ -34,6 +35,7 @@ export function SettingsPage({ profile, profiles, isLocal, onProfilesChanged }: 
         </div>
       )}
       <AppearanceSection profile={profile} />
+      <AlertSettingsSection profile={profile} />
       <ProfilesSection profiles={profiles} isLocal={isLocal} onProfilesChanged={onProfilesChanged} />
       {isLocal ? <ServerSection /> : null}
       {isLocal ? <SourcesSection profiles={profiles} /> : null}

@@ -34,13 +34,15 @@ pub struct ScanRun {
 
 pub const MAX_PROFILE_NAME_CHARS: usize = 40;
 /// Schema steps in order. A database at version N has run the first N of these.
-const MIGRATIONS: [&str; 6] = [
+const MIGRATIONS: [&str; 8] = [
     include_str!("../migrations/001_initial.sql"),
     include_str!("../migrations/002_sources_and_observations.sql"),
     include_str!("../migrations/003_source_changes.sql"),
     include_str!("../migrations/004_metric_comparability.sql"),
     include_str!("../migrations/005_properties.sql"),
     include_str!("../migrations/006_listings.sql"),
+    include_str!("../migrations/007_alerts.sql"),
+    include_str!("../migrations/008_alert_frequency_and_regions.sql"),
 ];
 
 pub struct Db {

@@ -23,8 +23,10 @@ use chrono::Utc;
 use rusqlite::{Connection, OptionalExtension, Row, params};
 use serde::{Deserialize, Serialize};
 
+use crate::alerts;
 use crate::db::Db;
 use crate::error::{Error, Result};
+use crate::history::{self, ComparedWith, Event};
 use crate::properties::{
     self, CollectionMethod, PropertyDetail, clean_day, clean_url, one_line, optional_line,
 };
@@ -111,6 +113,12 @@ pub struct Observation {
     pub collection_method: String,
     pub created_at: String,
     pub created_by: Option<String>,
+    /// What this sighting shows happened, worked out from the sightings around it every time the
+    /// property is loaded and never stored (see `history`).
+    pub events: Vec<Event>,
+    /// The earlier sighting of this listing that `events` compare it with. `None` for a listing's
+    /// first sighting.
+    pub compared_with: Option<ComparedWith>,
 }
 
 /// A recorded correction of which property a listing belongs to.
@@ -170,9 +178,7 @@ fn clean_listing_number(raw: &Option<String>) -> Result<Option<String>> {
 
 pub fn clean_observation(o: &ObservationInput) -> Result<ObservationInput> {
     if o.observed_on.trim().is_empty() {
-        return Err(Error::validation(
-            "Enter the day.",
-        ));
+        return Err(Error::validation("Enter the day."));
     }
     let observed_on = clean_day(&o.observed_on, "day")?;
     let status = o.status.trim();
@@ -186,16 +192,12 @@ pub fn clean_observation(o: &ObservationInput) -> Result<ObservationInput> {
         None => None,
         Some(p) if (1..=MAX_ASKING_PRICE).contains(&p) => Some(p),
         Some(_) => {
-            return Err(Error::validation(
-                "Price: whole dollars above zero.",
-            ));
+            return Err(Error::validation("Price: whole dollars above zero."));
         }
     };
     let source_name = one_line(&o.source_name, MAX_SOURCE_NAME_CHARS, "source name")?;
     if source_name.is_empty() {
-        return Err(Error::validation(
-            "Enter the source.",
-        ));
+        return Err(Error::validation("Enter the source."));
     }
     let source_url = match o.source_url.as_deref().map(str::trim) {
         None | Some("") => None,
@@ -232,7 +234,7 @@ fn insert_observation(
     actor: Option<&str>,
     method: CollectionMethod,
     at: &str,
-) -> Result<()> {
+) -> Result<i64> {
     tx.execute(
         "INSERT INTO listing_observations(listing_id, observed_on, status, asking_price, source_name,
                                           source_url, note, collection_method, created_at, created_by)
@@ -250,7 +252,7 @@ fn insert_observation(
             actor
         ],
     )?;
-    Ok(())
+    Ok(tx.last_insert_rowid())
 }
 
 /// Adds a (cleaned) listing to a property that is already in the transaction `tx`. Refuses a
@@ -262,7 +264,7 @@ pub(crate) fn insert_in(
     actor: Option<&str>,
     method: CollectionMethod,
     at: &str,
-) -> Result<i64> {
+) -> Result<(i64, i64)> {
     if let Some(number) = &n.listing_number {
         let existing: Option<(i64, i64)> = tx
             .query_row(
@@ -285,7 +287,7 @@ pub(crate) fn insert_in(
         params![property_id, n.listing_number, method.as_str(), at, actor],
     )?;
     let id = tx.last_insert_rowid();
-    insert_observation(tx, id, &n.observation, actor, method, at)?;
+    let observation_id = insert_observation(tx, id, &n.observation, actor, method, at)?;
     tx.execute(
         "INSERT INTO audit_log(at, profile_id, action, detail) VALUES (?1, ?2, ?3, ?4)",
         params![
@@ -299,7 +301,7 @@ pub(crate) fn insert_in(
             )
         ],
     )?;
-    Ok(id)
+    Ok((id, observation_id))
 }
 
 /// Adds a listing to a property, mapped to it, with the first thing seen about it.
@@ -316,11 +318,10 @@ pub fn add(
         let tx = conn.transaction()?;
         let property = properties::load(&tx, property_id)?;
         if property.archived_at.is_some() {
-            return Err(Error::validation(
-                "Archived. Restore it first.",
-            ));
+            return Err(Error::validation("Archived. Restore it first."));
         }
-        insert_in(&tx, property_id, &clean, actor, method, &at)?;
+        let (_, observation_id) = insert_in(&tx, property_id, &clean, actor, method, &at)?;
+        alerts::notify_sighting(&tx, property_id, observation_id, actor, &at)?;
         tx.commit()?;
         properties::detail_in(conn, property_id)
     })
@@ -351,11 +352,9 @@ pub fn observe(
         let tx = conn.transaction()?;
         let property_id = listing_property(&tx, listing_id)?;
         if properties::load(&tx, property_id)?.archived_at.is_some() {
-            return Err(Error::validation(
-                "Archived. Restore it first.",
-            ));
+            return Err(Error::validation("Archived. Restore it first."));
         }
-        insert_observation(&tx, listing_id, &clean, actor, method, &at)?;
+        let observation_id = insert_observation(&tx, listing_id, &clean, actor, method, &at)?;
         tx.execute(
             "INSERT INTO audit_log(at, profile_id, action, detail) VALUES (?1, ?2, ?3, ?4)",
             params![
@@ -369,6 +368,7 @@ pub fn observe(
                 )
             ],
         )?;
+        alerts::notify_sighting(&tx, property_id, observation_id, actor, &at)?;
         tx.commit()?;
         properties::detail_in(conn, property_id)
     })
@@ -452,6 +452,8 @@ fn read_observation(r: &Row) -> rusqlite::Result<Observation> {
         collection_method: r.get(8)?,
         created_at: r.get(9)?,
         created_by: r.get(10)?,
+        events: Vec::new(),
+        compared_with: None,
     })
 }
 
@@ -506,6 +508,11 @@ pub(crate) fn for_property(conn: &Connection, property_id: i64) -> Result<Vec<Li
             observations,
             moves,
         });
+    }
+    history::classify(&mut views);
+    // `current` was copied before the events were worked out, so take it from the classified list.
+    for v in &mut views {
+        v.current = v.observations.first().cloned();
     }
     views.sort_by(|a, b| {
         let key = |v: &ListingView| v.current.as_ref().map(|o| (o.observed_on.clone(), o.id));
@@ -950,9 +957,7 @@ mod tests {
         assert!(bad(with(&|o| o.status = "for sale".into())).contains("listed status"));
         assert!(bad(with(&|o| o.asking_price = Some(0))).contains("Price"));
         assert!(bad(with(&|o| o.asking_price = Some(-5))).contains("Price"));
-        assert!(
-            bad(with(&|o| o.asking_price = Some(MAX_ASKING_PRICE + 1))).contains("Price")
-        );
+        assert!(bad(with(&|o| o.asking_price = Some(MAX_ASKING_PRICE + 1))).contains("Price"));
         assert!(bad(with(&|o| o.source_name = "  ".into())).contains("Enter the source"));
         assert!(bad(with(&|o| o.source_url = Some("javascript:alert(1)".into()))).contains("http"));
         assert!(
@@ -1017,6 +1022,105 @@ mod tests {
             ))
         });
         assert!(r.unwrap().is_err());
+    }
+
+    #[test]
+    fn each_sighting_of_a_loaded_property_carries_its_events() {
+        use crate::history::EventKind;
+        let db = db();
+        let id = property(&db, "12 Test Road");
+        let lid = add(
+            &db,
+            id,
+            &listing(Some("R1"), seen("2026-12-01", "active", Some(949_000))),
+            None,
+            CollectionMethod::Manual,
+        )
+        .unwrap()
+        .listings[0]
+            .listing
+            .id;
+        observe(
+            &db,
+            lid,
+            &seen("2026-12-05", "active", Some(925_000)),
+            None,
+            CollectionMethod::Manual,
+        )
+        .unwrap();
+        // Typed last, seen in between: the events are placed by the day, not by when it was typed.
+        let d = observe(
+            &db,
+            lid,
+            &seen("2026-12-03", "active", Some(949_000)),
+            None,
+            CollectionMethod::Manual,
+        )
+        .unwrap();
+
+        let kinds: Vec<_> = d.listings[0]
+            .observations
+            .iter()
+            .map(|o| (o.observed_on.as_str(), o.events[0].kind))
+            .collect();
+        assert_eq!(
+            kinds,
+            [
+                ("2026-12-05", EventKind::PriceCut),
+                ("2026-12-03", EventKind::Unchanged),
+                ("2026-12-01", EventKind::FirstSeen),
+            ]
+        );
+        assert_eq!(
+            d.listings[0].current.as_ref().unwrap().events[0].kind,
+            EventKind::PriceCut,
+            "the current sighting carries its events too"
+        );
+        // Events are read, never stored: the table holds only what was seen.
+        assert_eq!(count(&db, "SELECT COUNT(*) FROM listing_observations"), 3);
+    }
+
+    #[test]
+    fn a_relisting_is_found_across_two_listings_and_survives_a_move() {
+        use crate::history::EventKind;
+        let db = db();
+        let a = property(&db, "12 Test Road");
+        let b = property(&db, "14 Other Road");
+        add(
+            &db,
+            a,
+            &listing(Some("R1"), seen("2026-06-01", "expired", Some(1_000_000))),
+            None,
+            CollectionMethod::Manual,
+        )
+        .unwrap();
+        let d = add(
+            &db,
+            a,
+            &listing(Some("R2"), seen("2026-12-06", "active", Some(949_000))),
+            None,
+            CollectionMethod::Manual,
+        )
+        .unwrap();
+        let newest = &d.listings[0];
+        assert_eq!(newest.listing.listing_number.as_deref(), Some("R2"));
+        let e = &newest.observations[0].events[0];
+        assert_eq!(e.kind, EventKind::Relisted);
+        assert_eq!(e.change_dollars, Some(-51_000));
+
+        // Moving the older listing away takes it out of this property's history: the new listing
+        // is then the first thing seen here, not a relisting.
+        let r1 = d.listings[1].listing.id;
+        move_to(&db, r1, b, "Wrong house.", None).unwrap();
+        let d = properties::detail(&db, a).unwrap();
+        assert_eq!(
+            d.listings[0].observations[0].events[0].kind,
+            EventKind::FirstSeen
+        );
+        assert_eq!(
+            properties::detail(&db, b).unwrap().listings[0].observations[0].events[0].kind,
+            EventKind::FirstSeen
+        );
     }
 
     #[test]

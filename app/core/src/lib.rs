@@ -1,6 +1,7 @@
 //! Sunshine Scanner core: storage, settings, the weekly scan schedule, and the LAN server with
 //! the request safeguards that stand in for a login (see `plan/LAN-NO-AUTH-DECISION.md`).
 
+pub mod alerts;
 pub mod api;
 pub mod compare;
 pub mod db;
@@ -8,6 +9,7 @@ pub mod error;
 pub mod fetch;
 pub mod freshness;
 pub mod guard;
+pub mod history;
 pub mod listings;
 pub mod market;
 pub mod properties;
@@ -17,6 +19,7 @@ pub mod server;
 pub mod settings;
 pub mod sources;
 pub mod state;
+pub mod viewed;
 
 use std::path::Path;
 use std::sync::Arc;

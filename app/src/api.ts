@@ -1,4 +1,8 @@
 import type {
+  AlertFrequency,
+  AlertInbox,
+  AlertMode,
+  AlertSettings,
   Dashboard,
   DataStatus,
   NewListingBody,
@@ -128,6 +132,29 @@ export const api = {
   /** Corrects which property a listing belongs to. Returns the property it now belongs to. */
   moveListing: (listingId: number, propertyId: number, reason: string) =>
     request<PropertyDetail>("POST", `/api/listings/${listingId}/move`, { property_id: propertyId, reason }),
+  /** Records that the selected profile has opened a property, and reads its alerts about it. */
+  markViewed: (propertyId: number) =>
+    request<{ viewed_at: string }>("POST", `/api/properties/${propertyId}/viewed`, {}),
+  /** The selected profile's alert queue. Dismissed alerts are kept and listed only when asked for. */
+  alerts: (dismissed: boolean) => request<AlertInbox>("GET", `/api/alerts${dismissed ? "?dismissed=true" : ""}`),
+  alertCount: () => request<{ unread: number }>("GET", "/api/alerts/unread"),
+  /** Reads or dismisses every alert named, as when a daily summary is read. All or none. */
+  readAlerts: (ids: number[]) => request<AlertInbox>("POST", "/api/alerts/read", { ids }),
+  dismissAlerts: (ids: number[]) => request<AlertInbox>("POST", "/api/alerts/dismiss", { ids }),
+  readAllAlerts: () => request<AlertInbox>("POST", "/api/alerts/read-all", {}),
+  alertSettings: () => request<AlertSettings>("GET", "/api/alerts/settings"),
+  /** Sets the selected profile's defaults for the alert types named. */
+  saveAlertDefaults: (rules: Record<string, boolean>) =>
+    request<AlertSettings>("PUT", "/api/alerts/settings/defaults", { rules }),
+  /** Each change as it happens, or one summary per property per day. */
+  saveAlertFrequency: (frequency: AlertFrequency) =>
+    request<AlertSettings>("PUT", "/api/alerts/settings/frequency", { frequency }),
+  /** Which regions a new property has to be in to alert. Regions not named keep their setting. */
+  saveAlertRegions: (rules: Record<string, boolean>) =>
+    request<AlertSettings>("PUT", "/api/alerts/settings/regions", { rules }),
+  /** How the selected profile treats one property: its defaults, its own choices, or off. */
+  saveAlertProperty: (propertyId: number, mode: AlertMode, rules?: Record<string, boolean>) =>
+    request<AlertSettings>("PUT", `/api/alerts/settings/properties/${propertyId}`, rules ? { mode, rules } : { mode }),
   server: () => request<ServerView>("GET", "/api/server"),
   saveServer: (settings: ServerSettings) => request<ServerView>("PUT", "/api/server", settings),
 };

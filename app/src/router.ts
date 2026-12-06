@@ -7,6 +7,7 @@ export interface RouteDef {
 
 export const ROUTES: RouteDef[] = [
   { path: "/", label: "Market" },
+  { path: "/alerts", label: "Alerts" },
   { path: "/data", label: "Data" },
   { path: "/settings", label: "Settings" },
 ];
