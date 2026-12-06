@@ -4,6 +4,7 @@ import { Async, Message, PageHead, ProfilePicker, Shell } from "./components";
 import { useLoad } from "./hooks";
 import { forgetProfile, rememberProfile, rememberedProfile } from "./profile";
 import { isPlainClick, routeFor, useLocationPath } from "./router";
+import { applyTheme, parseTheme } from "./theme";
 import type { Profile, Session } from "./types";
 import { DataPage } from "./pages/DataPage";
 import { MarketPage } from "./pages/MarketPage";
@@ -36,6 +37,23 @@ function Signed({ session }: { session: Session }) {
 
   setActiveProfile(profile ? profile.id : null);
 
+  // The theme is part of the profile's saved preferences, so it follows the profile to this device.
+  // If the preferences cannot be read, the theme remembered on this device stays.
+  const profileId = profile?.id ?? null;
+  useEffect(() => {
+    if (!profileId) return;
+    let current = true;
+    api.preferences(profileId).then(
+      (prefs) => {
+        if (current) applyTheme(parseTheme(prefs["theme"]));
+      },
+      () => {},
+    );
+    return () => {
+      current = false;
+    };
+  }, [profileId]);
+
   if (!profile || switching) {
     return (
       <ProfilePicker
@@ -58,7 +76,7 @@ function Signed({ session }: { session: Session }) {
       {route?.path === "/" ? <MarketPage key={profile.id} profile={profile} navigate={navigate} /> : null}
       {route?.path === "/data" ? <DataPage profiles={profiles} /> : null}
       {route?.path === "/settings" ? (
-        <SettingsPage profiles={profiles} isLocal={session.is_local} onProfilesChanged={setProfiles} />
+        <SettingsPage profile={profile} profiles={profiles} isLocal={session.is_local} onProfilesChanged={setProfiles} />
       ) : null}
       {route === null ? <NotFound navigate={navigate} /> : null}
     </Shell>

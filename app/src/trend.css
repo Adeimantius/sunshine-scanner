@@ -1,0 +1,358 @@
+/* The trend chart. Series are told apart by line weight and marker shape as well as by colour, a
+ * period in progress is dashed and hollow, and a count that is not available is labelled "n/a".
+ * The motion is decoration and is switched off at the bottom for anyone who prefers less. */
+
+.trend {
+  margin: 1.5rem 0 0;
+}
+
+.trend-plot {
+  position: relative;
+  width: 100%;
+}
+
+.trend-plot > svg {
+  display: block;
+  overflow: visible;
+}
+
+/* ---- axes ------------------------------------------------------------------------------ */
+
+.trend-tick {
+  stroke: var(--rule);
+  stroke-width: 1;
+}
+
+.trend-zero {
+  stroke: var(--basalt);
+  stroke-width: 2;
+}
+
+.trend-axis {
+  fill: var(--ink-soft);
+  font-size: 0.875rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.trend-x {
+  fill: var(--basalt);
+  font-size: 0.9375rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.trend-x.is-active {
+  text-decoration: underline;
+  text-decoration-thickness: 3px;
+  text-underline-offset: 4px;
+}
+
+.trend-x-note {
+  fill: var(--ink-soft);
+  font-size: 0.8125rem;
+  font-weight: 400;
+}
+
+/* ---- the picked period ------------------------------------------------------------------- */
+
+.trend-band {
+  fill: var(--glass);
+  opacity: 0.6;
+}
+
+.trend-guide {
+  stroke: var(--basalt);
+  stroke-width: 1.5;
+  stroke-dasharray: 2 5;
+  stroke-linecap: round;
+}
+
+/* ---- lines and points -------------------------------------------------------------------- */
+
+.trend-stop-top {
+  stop-color: var(--water);
+  stop-opacity: 0.4;
+}
+
+.trend-stop-bottom {
+  stop-color: var(--water);
+  stop-opacity: 0.02;
+}
+
+.trend-area {
+  animation: trend-fade 900ms ease-out 250ms both;
+}
+
+.trend-line {
+  fill: none;
+  stroke: var(--water);
+  stroke-width: 3.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.trend-series.is-secondary .trend-line {
+  stroke: var(--kelp);
+  stroke-width: 2.5;
+}
+
+.trend-line:not(.is-dashed) {
+  stroke-dasharray: 1;
+  animation: trend-draw 1100ms cubic-bezier(0.2, 0.7, 0.2, 1) both;
+}
+
+.trend-line.is-dashed {
+  stroke-dasharray: 7 7;
+  animation: trend-fade 500ms ease-out 900ms both;
+}
+
+.trend-dot {
+  fill: var(--water);
+  stroke: var(--white);
+  stroke-width: 2;
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: trend-pop 420ms cubic-bezier(0.3, 1.6, 0.5, 1) both;
+}
+
+.trend-dot.is-secondary {
+  fill: var(--kelp);
+}
+
+.trend-dot.is-hollow {
+  fill: var(--white);
+  stroke: var(--water);
+  stroke-width: 3;
+}
+
+.trend-dot.is-secondary.is-hollow {
+  stroke: var(--kelp);
+}
+
+.trend-dot.is-active {
+  stroke: var(--basalt);
+  stroke-width: 3;
+}
+
+.trend-pulse {
+  fill: none;
+  stroke: var(--water);
+  stroke-width: 2;
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: trend-pulse 2.2s ease-out 1.3s 3 both;
+}
+
+.trend-na line {
+  stroke: var(--ink-soft);
+  stroke-width: 2;
+  stroke-dasharray: 3 4;
+}
+
+.trend-na text {
+  fill: var(--ink-soft);
+  font-size: 0.875rem;
+  font-weight: 700;
+}
+
+/* ---- reading it with a pointer or the keyboard ------------------------------------------- */
+
+.trend-hit {
+  position: absolute;
+  inset: 0;
+  cursor: crosshair;
+  touch-action: pan-y;
+}
+
+.trend-hit:focus-visible {
+  outline: 3px solid var(--water);
+  outline-offset: -3px;
+}
+
+/* The picked period is read out under the chart, where it can never cover the lines. */
+.trend-readout {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.4rem 2rem;
+  min-height: 5.5rem;
+  margin-top: 0.75rem;
+  padding: 0.8rem 1.1rem;
+  border-left: 4px solid var(--basalt);
+  background: var(--white);
+  line-height: 1.35;
+}
+
+.trend-readout-title {
+  min-width: 6.5rem;
+  font-family: var(--font-display);
+  font-size: 1.6rem;
+  font-weight: 500;
+  line-height: 1.2;
+}
+
+.trend-readout ul {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem 2rem;
+}
+
+.trend-readout li {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.5rem;
+}
+
+.trend-readout strong {
+  font-size: 1.125rem;
+}
+
+.trend-readout-key,
+.trend-key-mark {
+  flex: none;
+  overflow: visible;
+}
+
+.trend-readout-key {
+  margin-top: 0.5rem;
+}
+
+.trend-readout-label {
+  display: block;
+  color: var(--ink-soft);
+  font-size: 0.875rem;
+}
+
+.trend-readout-change {
+  flex-basis: 100%;
+  margin: 0;
+  color: var(--ink-soft);
+}
+
+.trend-arrow {
+  color: var(--basalt);
+  font-size: 0.75rem;
+}
+
+/* ---- the key ----------------------------------------------------------------------------- */
+
+.trend-key {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem 1.5rem;
+  margin: 1rem 0 0;
+  font-size: 0.9375rem;
+}
+
+.trend-readout-key line,
+.trend-key-mark line {
+  stroke: var(--water);
+  stroke-width: 3;
+  stroke-linecap: round;
+}
+
+.trend-readout-key circle,
+.trend-key-mark circle {
+  fill: var(--water);
+  stroke: var(--white);
+  stroke-width: 2;
+}
+
+.trend-readout-key.is-secondary line,
+.trend-key-mark.is-secondary line {
+  stroke: var(--kelp);
+  stroke-width: 2;
+}
+
+.trend-readout-key rect,
+.trend-key-mark rect {
+  fill: var(--kelp);
+  stroke: var(--white);
+  stroke-width: 1.5;
+}
+
+.trend-key-mark.is-partial line {
+  stroke-dasharray: 4 4;
+}
+
+.trend-key-mark.is-partial circle {
+  fill: var(--white);
+  stroke: var(--water);
+  stroke-width: 2.5;
+}
+
+.trend-key-na {
+  display: inline-block;
+  padding: 0 0.35rem;
+  border: 2px dashed var(--ink-soft);
+  color: var(--ink-soft);
+  font-size: 0.8125rem;
+  font-weight: 700;
+  line-height: 1.3;
+}
+
+/* ---- motion ------------------------------------------------------------------------------ */
+
+@keyframes trend-draw {
+  from {
+    stroke-dashoffset: 1;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+@keyframes trend-fade {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes trend-pop {
+  from {
+    transform: scale(0);
+    opacity: 0;
+  }
+  to {
+    transform: scale(1);
+    opacity: 1;
+  }
+}
+
+@keyframes trend-pulse {
+  from {
+    transform: scale(1);
+    opacity: 0.7;
+  }
+  to {
+    transform: scale(2.8);
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .trend-area,
+  .trend-line,
+  .trend-line:not(.is-dashed),
+  .trend-line.is-dashed,
+  .trend-dot {
+    animation: none;
+  }
+
+  .trend-pulse {
+    display: none;
+  }
+}
+
+@media (max-width: 30rem) {
+  .trend-readout {
+    padding: 0.6rem 0.8rem;
+  }
+
+  .trend-readout-title {
+    font-size: 1.35rem;
+  }
+}

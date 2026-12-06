@@ -85,6 +85,49 @@ export function PageHead({
   );
 }
 
+function Icon({ children }: { children: ComponentChildren }) {
+  return (
+    <svg
+      width="24"
+      height="24"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      stroke-width="2"
+      stroke-linecap="round"
+      stroke-linejoin="round"
+      aria-hidden="true"
+      focusable="false"
+    >
+      {children}
+    </svg>
+  );
+}
+
+/** One icon per route, drawn so each reads without its label: house, bar chart, gear. */
+const ROUTE_ICONS: Record<string, ComponentChildren> = {
+  "/": (
+    <Icon>
+      <path d="M3 11.5 12 4l9 7.5" />
+      <path d="M5.5 10v10h13V10" />
+      <path d="M10 20v-6h4v6" />
+    </Icon>
+  ),
+  "/data": (
+    <Icon>
+      <path d="M4 4v16h16" />
+      <path d="M8.5 16v-4M12.5 16V8M16.5 16v-6" />
+    </Icon>
+  ),
+  "/settings": (
+    <Icon>
+      <circle cx="12" cy="12" r="7" />
+      <circle cx="12" cy="12" r="2.75" />
+      <path d="M12 2.5V5M12 19v2.5M2.5 12H5M19 12h2.5M5.28 5.28l1.77 1.77M16.95 16.95l1.77 1.77M5.28 18.72l1.77-1.77M16.95 7.05l1.77-1.77" />
+    </Icon>
+  ),
+};
+
 export function Nav({ path, navigate }: { path: string; navigate: (to: string) => void }) {
   return (
     <nav class="nav" aria-label="Main">
@@ -94,13 +137,15 @@ export function Nav({ path, navigate }: { path: string; navigate: (to: string) =
             <a
               href={route.path}
               aria-current={route.path === path ? "page" : undefined}
+              title={route.label}
               onClick={(e) => {
                 if (!isPlainClick(e)) return;
                 e.preventDefault();
                 navigate(route.path);
               }}
             >
-              {route.label}
+              {ROUTE_ICONS[route.path] ?? null}
+              <span class="visually-hidden">{route.label}</span>
             </a>
           </li>
         ))}
@@ -143,28 +188,27 @@ export function Shell({
       }}>
         Skip to the page
       </a>
+      <main id="main" class="main" tabIndex={-1} ref={mainRef}>
+        {children}
+      </main>
       <aside class="rail">
-        <a class="brand" href="/" onClick={(e) => {
+        <a class="brand" href="/" title="Sunshine Scanner" onClick={(e) => {
           if (!isPlainClick(e)) return;
           e.preventDefault();
           navigate("/");
         }}>
-          <Logo />
-          <span>Sunshine Scanner</span>
+          <Logo size={28} />
+          <span class="visually-hidden">Sunshine Scanner, home</span>
         </a>
         <Nav path={path} navigate={navigate} />
-        <div class="who">
-          <span class="who-label">Using this device as</span>
-          <span class="who-name">{profile.name}</span>
+        <div class="rail-user">
+          <span class="visually-hidden">Using this device as</span>
+          <span class="rail-user-name">{profile.name}</span>
           <button type="button" class="link-button" onClick={onSwitchProfile}>
             Switch profile
           </button>
-          <p class="who-note">A profile is a name, not a login. It is not verified.</p>
         </div>
       </aside>
-      <main id="main" class="main" tabIndex={-1} ref={mainRef}>
-        {children}
-      </main>
     </div>
   );
 }

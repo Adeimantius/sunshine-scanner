@@ -10,12 +10,44 @@
   --problem: #8c2f2f;
   --problem-bg: #f8e9e7;
 
+  /* The navigation rail and the profile picker backdrop have their own colours, so they stay dark
+     in both themes (in the dark theme basalt and fog swap sides). */
+  --rail-bg: #26343a;
+  --rail-ink: #f2f5f3;
+  --rail-soft: #dce9e5;
+  --rail-hover: rgba(220, 233, 229, 0.12);
+  --rail-current: rgba(220, 233, 229, 0.16);
+  --rail-line: rgba(220, 233, 229, 0.3);
+
   --font-ui: "Atkinson Hyperlegible Next", "Segoe UI", system-ui, sans-serif;
   --font-display: "Newsreader", Georgia, "Times New Roman", serif;
 
-  --rail: 15.5rem;
+
   --space: 1rem;
   color-scheme: light;
+}
+
+/* The dark theme. Each colour name keeps its job (basalt is the strong ink, fog is the page), so
+   only the values change. contrast.test.ts checks both palettes. */
+html[data-theme="dark"] {
+  --basalt: #e2ece8;
+  --water: #8dbfd1;
+  --kelp: #7fc09c;
+  --glass: #213a3e;
+  --fog: #111a1d;
+  --white: #182327;
+  --ink-soft: #a7b9bd;
+  --rule: #33454a;
+  --problem: #f19a93;
+  --problem-bg: #3b2022;
+
+  --rail-bg: #0b1215;
+  --rail-ink: #e6eeeb;
+  --rail-soft: #a9c4bf;
+  --rail-hover: rgba(226, 236, 232, 0.1);
+  --rail-current: rgba(226, 236, 232, 0.14);
+  --rail-line: rgba(226, 236, 232, 0.25);
+  color-scheme: dark;
 }
 
 *,
@@ -27,6 +59,8 @@
 html {
   font-size: 100%;
   -webkit-text-size-adjust: 100%;
+  /* Keeps a focused control from sitting underneath the bottom bar. */
+  scroll-padding-bottom: 4.5rem;
 }
 
 body {
@@ -62,7 +96,12 @@ ul {
 
 .rail :focus-visible,
 .rail-wide :focus-visible {
-  outline-color: var(--glass);
+  outline-color: var(--rail-soft);
+}
+
+/* The bar sits at the edge of the window, so its focus outline is drawn inside the control. */
+.rail :focus-visible {
+  outline-offset: -3px;
 }
 
 .skip-link {
@@ -97,91 +136,99 @@ ul {
 
 .shell {
   min-height: 100vh;
-  display: grid;
-  grid-template-columns: var(--rail) minmax(0, 1fr);
-}
-
-.rail {
-  background: var(--basalt);
-  color: var(--fog);
-  padding: 1.5rem 1.25rem;
   display: flex;
   flex-direction: column;
-  gap: 2rem;
+}
+
+.main {
+  flex: 1 1 auto;
+}
+
+/* The navigation bar: a slim strip stuck to the bottom of the window. */
+.rail {
   position: sticky;
-  top: 0;
-  height: 100vh;
-  overflow-y: auto;
+  bottom: 0;
+  z-index: 5;
+  display: flex;
+  align-items: center;
+  gap: 0.5rem 1rem;
+  padding: 0.25rem clamp(0.5rem, 3vw, 1.5rem);
+  background: var(--rail-bg);
+  color: var(--rail-ink);
+  border-top: 1px solid var(--rail-line);
 }
 
 .brand {
   display: flex;
+  flex: none;
   align-items: center;
-  gap: 0.7rem;
-  color: var(--fog);
+  justify-content: center;
+  width: 2.75rem;
+  height: 2.75rem;
+  color: var(--rail-ink);
   text-decoration: none;
-  font-family: var(--font-display);
-  font-size: 1.5rem;
-  font-weight: 500;
-  line-height: 1.1;
 }
 
 .brand svg {
   flex: none;
 }
 
+.nav {
+  flex: 1 1 auto;
+}
+
 .nav ul {
   display: flex;
-  flex-direction: column;
-  gap: 0.15rem;
+  justify-content: center;
+  gap: 0.5rem;
+}
+
+.nav li {
+  flex: 0 1 4.5rem;
 }
 
 .nav a {
-  display: block;
-  padding: 0.55rem 0.75rem;
-  color: var(--fog);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 2.75rem;
+  color: var(--rail-ink);
   text-decoration: none;
-  border-left: 4px solid transparent;
+  border-top: 3px solid transparent;
 }
 
 .nav a:hover {
-  background: rgba(220, 233, 229, 0.12);
+  background: var(--rail-hover);
 }
 
 .nav a[aria-current="page"] {
-  border-left-color: var(--glass);
-  background: rgba(220, 233, 229, 0.16);
-  font-weight: 700;
+  border-top-color: var(--rail-soft);
+  background: var(--rail-current);
 }
 
-.who {
-  margin-top: auto;
-  border-top: 1px solid rgba(220, 233, 229, 0.3);
-  padding-top: 1rem;
-  font-size: 0.9375rem;
+.nav a[aria-current="page"] svg {
+  stroke-width: 2.6;
 }
 
-.who-label {
-  color: var(--glass);
-}
-
-.who-name {
-  display: block;
-  font-weight: 700;
-  font-size: 1.125rem;
-  overflow-wrap: anywhere;
-}
-
-.who .link-button {
-  margin-top: 0.4rem;
-  color: var(--fog);
-}
-
-.who-note {
-  margin-top: 0.6rem;
-  color: var(--glass);
+.rail-user {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 0.75rem;
   font-size: 0.875rem;
-  line-height: 1.4;
+}
+
+.rail-user-name {
+  max-width: 9rem;
+  overflow: hidden;
+  font-weight: 700;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.rail-user .link-button {
+  color: var(--rail-ink);
+  white-space: nowrap;
 }
 
 .main {
@@ -543,7 +590,7 @@ ul {
   display: grid;
   place-items: center;
   padding: 1.5rem;
-  background: var(--basalt);
+  background: var(--rail-bg);
 }
 
 .picker-panel {
@@ -592,58 +639,17 @@ ul {
 /* ---- narrow screens ------------------------------------------------------------------------- */
 
 @media (max-width: 52rem) {
-  .shell {
-    grid-template-columns: minmax(0, 1fr);
-  }
-
   .rail {
-    position: static;
-    height: auto;
-    flex-direction: row;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 0.5rem 1.25rem;
-    padding: 0.75rem 1rem;
+    gap: 0.25rem 0.5rem;
   }
 
-  .brand {
-    font-size: 1.25rem;
-  }
-
-  .nav {
-    order: 3;
-    flex-basis: 100%;
-    margin: 0 -0.5rem;
-  }
-
-  .nav ul {
-    flex-direction: row;
-  }
-
-  .nav li {
-    flex: 1 1 0;
-  }
-
-  .nav a {
-    text-align: center;
-    padding: 0.7rem 0.5rem;
-    border-left: 0;
-    border-bottom: 4px solid transparent;
-  }
-
-  .nav a[aria-current="page"] {
-    border-bottom-color: var(--glass);
-  }
-
-  .who {
-    margin: 0 0 0 auto;
-    border-top: 0;
-    padding-top: 0;
-    text-align: right;
-  }
-
-  .who-note {
-    display: none;
+  /* The name stays available to screen readers; the button beside it is what a sighted user needs. */
+  .rail-user-name {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    margin: -1px;
+    clip: rect(0 0 0 0);
   }
 
   .main {

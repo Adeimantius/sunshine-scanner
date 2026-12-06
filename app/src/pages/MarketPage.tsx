@@ -3,6 +3,8 @@ import { ApiError, api } from "../api";
 import { YearChart } from "../chart";
 import { ComparisonSection } from "../compareView";
 import { Async, Message, PageHead } from "../components";
+import { TrendChart } from "../TrendChart";
+import { yearTrend } from "../trend";
 import {
   describeChange,
   formatNumber,
@@ -502,6 +504,7 @@ function Figure({
 
 function YearSection({ d, sv, year }: { d: Dashboard; sv: SalesVolume; year: number | null }) {
   const [seriesKey, setSeriesKey] = useState<keyof Totals>("single_family");
+  const [view, setView] = useState<"trend" | "bars">("trend");
   const series = SERIES.find((s) => s.key === seriesKey) ?? SERIES[0]!;
 
   return (
@@ -531,14 +534,47 @@ function YearSection({ d, sv, year }: { d: Dashboard; sv: SalesVolume; year: num
         ))}
       </fieldset>
 
-      <YearChart
-        rows={sv.rows}
-        seriesKey={seriesKey}
-        seriesLabel={series.label}
-        community={d.community.name}
-        throughLabel={sv.through_label}
-        selectedYear={year}
-      />
+      <fieldset class="segmented">
+        <legend>Show as</legend>
+        {(
+          [
+            { value: "trend", label: "Trend" },
+            { value: "bars", label: "Bars" },
+          ] as const
+        ).map((o) => (
+          <label key={o.value} class={o.value === view ? "is-on" : ""}>
+            <input
+              type="radio"
+              name="chart-view"
+              value={o.value}
+              checked={o.value === view}
+              onChange={() => setView(o.value)}
+            />
+            <span>{o.label}</span>
+          </label>
+        ))}
+      </fieldset>
+
+      {view === "trend" ? (
+        <TrendChart
+          key={seriesKey}
+          id={`years-${seriesKey}`}
+          subject={`${series.label} registered in ${d.community.name}, by year`}
+          unit="transfers"
+          xNoun="year"
+          data={yearTrend(sv.rows, seriesKey, sv.through_label)}
+          selectedKey={year === null ? null : String(year)}
+        />
+      ) : (
+        <YearChart
+          rows={sv.rows}
+          seriesKey={seriesKey}
+          seriesLabel={series.label}
+          community={d.community.name}
+          throughLabel={sv.through_label}
+          selectedYear={year}
+        />
+      )}
 
       <h3 class="table-title">The numbers</h3>
       <table class="data-table">

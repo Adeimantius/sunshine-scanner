@@ -221,3 +221,10 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# Sunshine Scanner generated reports (personal research, shared manually)
+/reports/
+
+# Sunshine Scanner app (Tauri): dependencies and build output. target/ and dist/ are covered above.
+node_modules/
+app/src-tauri/gen/

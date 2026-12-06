@@ -3,7 +3,7 @@
 // Start the built app first, on a throwaway data folder:
 //   $env:SUNSHINE_DATA_DIR = "<some empty folder>"; target\debug\sunshine-scanner.exe
 // Then, from the app folder:  node branding/shots.mjs
-// Output: target/shots/*.png
+// Output: target/shots/*.png (target/shots-dark/*.png when SHOTS_THEME=dark)
 
 import { spawn } from "node:child_process";
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
@@ -11,7 +11,8 @@ import { join } from "node:path";
 
 const BASE = process.env.SHOTS_BASE ?? "http://127.0.0.1:8787";
 const EDGE = join(process.env["ProgramFiles(x86)"] ?? "C:\\Program Files (x86)", "Microsoft/Edge/Application/msedge.exe");
-const OUT = join(import.meta.dirname, "..", "target", "shots");
+const THEME = process.env.SHOTS_THEME; // "dark" or "light"; unset follows the browser
+const OUT = join(import.meta.dirname, "..", "target", THEME === "dark" ? "shots-dark" : "shots");
 const PROFILE_DIR = join(import.meta.dirname, "..", "target", "shots-edge-profile");
 const PORT = 9333;
 
@@ -101,6 +102,10 @@ async function main() {
         mobile: label === "narrow",
       });
       await cdp.send("Network.clearBrowserCookies");
+      if (THEME) {
+        const host = new URL(BASE).hostname;
+        await cdp.send("Network.setCookie", { name: "sunshine_theme", value: THEME, domain: host, path: "/" });
+      }
       if (profile) {
         const host = new URL(BASE).hostname;
         await cdp.send("Network.setCookie", { name: "sunshine_profile", value: profile, domain: host, path: "/" });

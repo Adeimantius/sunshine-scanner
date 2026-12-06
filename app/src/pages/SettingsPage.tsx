@@ -4,16 +4,18 @@ import { Async, Message, PageHead } from "../components";
 import { parsePort, splitLines } from "../format";
 import { useLoad, usePageTitle } from "../hooks";
 import { isIpAddress, isPrivateOrLocal } from "../net";
+import { THEME_CHOICES, type ThemeChoice, applyTheme, parseTheme, storedTheme, withTheme } from "../theme";
 import type { Profile, ServerView } from "../types";
 import { SourcesSection } from "./SourcesSection";
 
 interface Props {
+  profile: Profile;
   profiles: Profile[];
   isLocal: boolean;
   onProfilesChanged: (profiles: Profile[]) => void;
 }
 
-export function SettingsPage({ profiles, isLocal, onProfilesChanged }: Props) {
+export function SettingsPage({ profile, profiles, isLocal, onProfilesChanged }: Props) {
   usePageTitle("Settings");
   return (
     <>
@@ -31,6 +33,7 @@ export function SettingsPage({ profiles, isLocal, onProfilesChanged }: Props) {
           </p>
         </div>
       )}
+      <AppearanceSection profile={profile} />
       <ProfilesSection profiles={profiles} isLocal={isLocal} onProfilesChanged={onProfilesChanged} />
       {isLocal ? <ServerSection /> : null}
       {isLocal ? <SourcesSection profiles={profiles} /> : null}
@@ -38,16 +41,89 @@ export function SettingsPage({ profiles, isLocal, onProfilesChanged }: Props) {
   );
 }
 
+// ---- appearance --------------------------------------------------------------------------------
+
+function AppearanceSection({ profile }: { profile: Profile }) {
+  const [choice, setChoice] = useState<ThemeChoice>(storedTheme());
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [saved, setSaved] = useState(false);
+
+  // The saved choice is the profile's, so read it rather than trusting this device's memory.
+  useEffect(() => {
+    let current = true;
+    api.preferences(profile.id).then(
+      (prefs) => {
+        if (current) setChoice(parseTheme(prefs["theme"]));
+      },
+      () => {},
+    );
+    return () => {
+      current = false;
+    };
+  }, [profile.id]);
+
+  async function choose(next: ThemeChoice) {
+    const before = choice;
+    setChoice(next);
+    applyTheme(next); // show the choice at once
+    setSaved(false);
+    setError(null);
+    setBusy(true);
+    try {
+      // Read the latest preferences first so the theme is saved without overwriting the others.
+      const prefs = await api.preferences(profile.id);
+      await api.savePreferences(profile.id, withTheme(prefs, next));
+      setSaved(true);
+    } catch (err) {
+      setChoice(before);
+      applyTheme(before); // what is shown must be what is saved
+      setError(err instanceof ApiError ? err.message : "The choice could not be saved. Try again.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <section class="section" aria-labelledby="appearance-heading">
+      <h2 id="appearance-heading">Appearance</h2>
+      <p class="hint">
+        Light or dark colours for {profile.name}. The choice is saved with this profile and follows it to any device.
+        "Match this device" uses this device's own light or dark setting.
+      </p>
+      <fieldset class="segmented">
+        <legend>Colours</legend>
+        {THEME_CHOICES.map((t) => (
+          <label key={t.value} class={t.value === choice ? "is-on" : ""}>
+            <input
+              type="radio"
+              name="theme"
+              value={t.value}
+              checked={t.value === choice}
+              onChange={() => choose(t.value)}
+            />
+            <span>{t.label}</span>
+          </label>
+        ))}
+      </fieldset>
+      <p class="save-note" role="status">
+        {busy ? "Saving" : saved ? `Saved for ${profile.name}.` : ""}
+      </p>
+      {error ? (
+        <Message kind="problem" title="That choice was not saved.">
+          <p>{error}</p>
+        </Message>
+      ) : null}
+    </section>
+  );
+}
+
 // ---- profiles ----------------------------------------------------------------------------------
 
-function ProfilesSection({ profiles, isLocal, onProfilesChanged }: Props) {
+function ProfilesSection({ profiles, isLocal, onProfilesChanged }: Omit<Props, "profile">) {
   return (
     <section class="section" aria-labelledby="profiles-heading">
-      <h2 id="profiles-heading">Profiles</h2>
-      <p class="hint">
-        A profile is a name that labels what you rate and write. It is not a login and is not verified. Renaming keeps
-        everything the profile has already recorded.
-      </p>
+
       {isLocal ? (
         <div class="stack">
           {profiles.map((p) => (
